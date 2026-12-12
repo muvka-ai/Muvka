@@ -1,3 +1,4 @@
+import { ReviewError, readComicReview } from "@/lib/server/comicReviewSource";
 /**
  * 单集成片装配入口：预检通过后入队 `delivery_assembly`，同输入已成功则直接复用。
  *
@@ -33,6 +34,10 @@ import { z } from "zod";
 
 const Body = z.strictObject({
   ...AssemblyRequestFields,
+  reviewKey: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   expectedSelections: z.record(z.string(), z.string()).optional(),
 });
 
@@ -87,6 +92,17 @@ export async function POST(
       { status: 409 },
     );
 
+  if (parsed.data.reviewKey) {
+    try {
+      const { view } = readComicReview(db, projectId, episodeId);
+      if (view.state !== "complete" || view.key !== parsed.data.reviewKey)
+        return NextResponse.json({ error: "version_conflict" }, { status: 409 });
+    } catch (e) {
+      if (e instanceof ReviewError)
+        return NextResponse.json({ error: e.code }, { status: e.status });
+      throw e;
+    }
+  }
   const timelineKey = episodeTimelineKey({
     episodeId,
     aspect,

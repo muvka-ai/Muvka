@@ -193,7 +193,7 @@ export function AssetCardProcessing({
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {headerLeading}
-        <div className="flex shrink-0 flex-wrap items-center gap-1">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
           {headerMeta}
           <button
             type="button"

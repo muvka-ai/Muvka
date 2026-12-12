@@ -12,10 +12,14 @@
  * 打开时另取 `/deletion-preview` 拿各媒体类型的条数与字节数。
  *
  * 状态集合：列表加载中没有骨架，先渲染空网格；读失败给一条可重试的错误条（与「没有项目」分开），
- * 搜索无命中再给另一句提示；`me` 读失败在侧栏与主区各给一条重试提示；未登录跳 `/login`。
+ * 搜索无命中再给另一句提示和「清空」动作；`me` 读失败在侧栏与主区各给一条重试提示；未登录跳 `/login`。
+ *
+ * 浏览：筛选同时匹配项目名、简介、题材与场景类型（都是已有数据），列表按最近更新排序；卡片只展示
+ * 项目行里真实存在的规格与 `updatedAt`，不推测集数进度或完成度。`/` 在非输入控件上聚焦筛选框。
  *
  * 响应式：宽屏侧栏提供搜索；收为图标列或抽屉时，筛选框移到可滚动的工作区。
- * 项目卡按内容宽度排版，创建表单的场景选择在窄屏回到字段上方。
+ * 项目卡按内容宽度排版：卡片主体先给类型、名字与简介，再给规格，页脚放最近活动与继续入口；
+ * 窄屏把页脚折成两行，继续入口与图标操作保持够大的触控热区。创建表单的场景选择在窄屏回到字段上方。
  *
  * 不变量：
  *   1. 删除预览绑定对话框的打开次序（`previewRequestRef`）：迟到的响应不得填进另一个项目的对话框；
@@ -68,6 +72,7 @@ import {
 } from "@muvka/shared/projectOptions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowRight,
   ArrowUpRight,
   Check,
   Copy,
@@ -177,7 +182,7 @@ function getProjectCreateDefaults(projectType: string): ProjectCreateDefaults {
  * 服务端回报的释放空间，用于成功提示，null 表示还没有结果可显示。
  */
 function ProjectsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
@@ -242,6 +247,31 @@ function ProjectsPage() {
     if (parsed.query) setSearchQuery(parsed.query);
   }, []);
 
+  // 浏览快捷键：焦点不在输入控件、也没有对话框时，按 `/` 直接把焦点送进筛选框。
+  // 不吞 Tab、不改既有快捷键；对话框打开时让位，避免在确认流程里把焦点抢到背景。
+  useEffect(() => {
+    function focusProjectSearch(event: KeyboardEvent) {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (deleteProject || duplicateProject || exportProject) return;
+      // 设置弹窗等独立浮层打开时同样让位：搜索框在它们下面，抢焦点会打断当前流程。
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const target = event.target as HTMLElement | null;
+      const tagName = target?.tagName;
+      if (
+        tagName === "INPUT" ||
+        tagName === "TEXTAREA" ||
+        tagName === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    }
+    window.addEventListener("keydown", focusProjectSearch);
+    return () => window.removeEventListener("keydown", focusProjectSearch);
+  }, [deleteProject, duplicateProject, exportProject]);
+
   // D-007/D-016：`/api/projects` 只保留这一份缓存，与首页书架共用。
   const projects = useQuery({
     ...projectSummariesQueryOptions(),
@@ -268,6 +298,18 @@ function ProjectsPage() {
     () => (scenarios.data?.scenarios ?? []).filter((s) => !s.published && s.available),
     [scenarios.data?.scenarios],
   );
+
+  /**
+   * 场景 id → 本地化显示名。卡片上的类型标签与筛选读同一份投影，自定义 / 管理端覆盖的场景名
+   * 才能在搜索里命中；列表里查不到的类型仍由注册表兜底。
+   */
+  const projectTypeLabels = useMemo(() => {
+    const labels = new Map<string, string>();
+    for (const scenario of scenarios.data?.scenarios ?? []) {
+      labels.set(scenario.id, scenarioDisplayName(summaryDisplay(scenario), t));
+    }
+    return labels;
+  }, [scenarios.data?.scenarios, t]);
 
   // 列表加载或变化时保持选中项有效：选中项不在可创建集合里时落回 comic_drama；没有 comic_drama
   // 就用第一个可创建场景；一个都没有时不动选中项，创建按钮保持禁用（D12）。
@@ -301,17 +343,21 @@ function ProjectsPage() {
   const briefRequired = selectedScenario ? scenarioSourceKind(selectedScenario) === "brief" : false;
 
   /**
-   * `?q=` 意图对已加载列表做展示过滤。
+   * 筛选 + 排序后的展示列表。
    *
-   * 只是共享 `/api/projects` 读模型之上的过滤，不会另开一份查询；清空输入框就恢复完整列表。
-   * 只按项目名匹配（转小写后包含），不搜题材或简介。
+   * 筛选只是共享 `/api/projects` 读模型之上的展示过滤，不会另开一份查询：`query` 同时匹配项目名、
+   * 简介、题材与场景类型，清空输入框就恢复完整列表。排序固定为「最近更新优先」，同时间戳按名字，
+   * 让刚动过的项目先出现；没有 `updatedAt` 的旧行排到最后，不猜任何进度。
    */
   const visibleProjects = useMemo(() => {
     const rows = projects.data?.projects ?? [];
-    const needle = searchQuery.trim().toLowerCase();
-    if (!needle) return rows;
-    return rows.filter((project) => project.name.toLowerCase().includes(needle));
-  }, [projects.data?.projects, searchQuery]);
+    const matched = searchQuery.trim()
+      ? rows.filter((project) =>
+          matchesProjectQuery(project, searchQuery, t, projectTypeLabels.get(project.projectType)),
+        )
+      : rows;
+    return sortProjectsByRecency(matched);
+  }, [projects.data?.projects, searchQuery, t, projectTypeLabels]);
 
   /** 项目场景的落地阶段；场景列表里查不到（已删除或自定义类型）时回落到 `novel`。 */
   const entryStageFor = (type: string): string =>
@@ -590,6 +636,12 @@ function ProjectsPage() {
     if (intent.mode === "search") searchInputRef.current?.focus();
   }, [intent]);
 
+  /** 清空筛选词并把焦点留在筛选框里，让列表直接恢复；空态里的「清空」也走这里。 */
+  function clearSearch() {
+    setSearchQuery("");
+    searchInputRef.current?.focus();
+  }
+
   // 同一筛选框：宽屏在侧栏；收窄时移入工作区，抽屉关闭时也能消费搜索意图。
   const filter = (
     <div className="library-search">
@@ -602,8 +654,20 @@ function ProjectsPage() {
         onChange={(event) => setSearchQuery(event.target.value)}
         placeholder={t.projectsSearchPlaceholder}
         aria-label={t.projectsSearchPlaceholder}
+        aria-keyshortcuts="/"
         data-testid="projects-search"
       />
+      {searchQuery.length > 0 && (
+        <button
+          type="button"
+          className="library-search-clear"
+          onClick={clearSearch}
+          aria-label={t.clear}
+          title={t.clear}
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 
@@ -1072,13 +1136,23 @@ function ProjectsPage() {
                   const isImporting = importState === "importing";
                   const isFailed = importState === "failed";
 
-                  const scenario = scenarios.data?.scenarios.find(
-                    (item) => item.id === project.projectType,
-                  );
-                  const typeLabel = scenario
-                    ? scenarioDisplayName(summaryDisplay(scenario), t)
-                    : projectTypeDisplayName(project.projectType, t);
                   const taskEntry = isImporting || isFailed;
+                  const typeLabel =
+                    projectTypeLabels.get(project.projectType) ??
+                    projectTypeDisplayName(project.projectType, t);
+                  const genreLabel = projectGenreLabel(project.genre, t);
+                  const entryHref = taskEntry
+                    ? `/p/${project.id}/tasks`
+                    : `/p/${project.id}/${entryStageFor(project.projectType)}`;
+                  // 继续入口的无障碍名带项目名：卡片页脚里会出现多个同名动作，读屏要能区分。
+                  const openProjectLabel = interpolateMessage(t.creationScopeOpenProjectAria, {
+                    name: project.name,
+                  });
+                  // 只有真实的 `updatedAt` 才显示「最近活动」；旧行缺时间就不写，不编活动时间。
+                  const lastActiveLabel = formatProjectUpdatedAt(project.updatedAt, locale);
+                  const lastActiveText = lastActiveLabel
+                    ? interpolateMessage(t.creationScopeLastActivity, { date: lastActiveLabel })
+                    : "";
                   return (
                     <article
                       key={project.id}
@@ -1086,25 +1160,29 @@ function ProjectsPage() {
                       data-state={importState}
                     >
                       <Link
-                        href={
-                          taskEntry
-                            ? `/p/${project.id}/tasks`
-                            : `/p/${project.id}/${entryStageFor(project.projectType)}`
-                        }
+                        href={entryHref}
                         className="library-card-entry"
+                        aria-label={openProjectLabel}
                       >
                         <div className="library-card-kicker">
-                          <Film size={16} aria-hidden="true" />
-                          <span>{typeLabel}</span>
+                          <Film size={15} aria-hidden="true" />
+                          <span className="library-card-type" title={typeLabel}>
+                            {typeLabel}
+                          </span>
                           <ArrowUpRight
-                            size={17}
+                            size={16}
                             aria-hidden="true"
                             className="library-entry-arrow"
                           />
                         </div>
-                        <h3 className="library-card-name font-display text-20 font-medium text-fg-heading">
+                        <h3 className="library-card-name" title={project.name}>
                           {project.name}
                         </h3>
+                        {project.intro && (
+                          <p className="library-card-intro" title={project.intro}>
+                            {project.intro}
+                          </p>
+                        )}
                         {taskEntry ? (
                           <div className="library-card-status">
                             {isImporting && <StateChip state="running" showSpinner />}
@@ -1115,68 +1193,102 @@ function ProjectsPage() {
                             >
                               {isFailed ? t.projectImportFailed : t.projectImporting}
                             </span>
-                            <span>{t.projectImportViewTask}</span>
+                            <span className="library-card-status-hint">
+                              {t.projectImportViewTask}
+                            </span>
                           </div>
                         ) : (
                           <div className="library-card-meta">
-                            <span>{projectGenreLabel(project.genre, t)}</span>
-                            <span>{projectEpisodeCountLabel(project.episodeCount, t)}</span>
+                            <span title={genreLabel}>{genreLabel}</span>
+                            <span title={t.episodeCount}>
+                              {projectEpisodeCountLabel(project.episodeCount, t)}
+                            </span>
+                            {project.episodeDurationSec > 0 && (
+                              <span className="library-num" title={t.episodeDurationSec}>
+                                {formatEpisodeDuration(project.episodeDurationSec)}
+                              </span>
+                            )}
+                            <span className="library-num" title={t.videoRatio}>
+                              {project.videoRatio ?? DEFAULT_VIDEO_RATIO}
+                            </span>
+                            {project.imageQuality && (
+                              <span className="library-num" title={t.resolution}>
+                                {project.imageQuality}
+                              </span>
+                            )}
                           </div>
                         )}
                       </Link>
                       <div className="library-card-footer">
-                        <span className="library-tech">
-                          {project.videoRatio ?? DEFAULT_VIDEO_RATIO}
-                          {project.imageQuality && ` · ${project.imageQuality}`}
-                        </span>
-                        <div className="library-card-tools">
-                          {!isImporting && !isFailed && (
-                            <>
-                              <button
-                                type="button"
-                                className="library-icon-action"
-                                aria-label={t.projectDuplicate}
-                                title={t.projectDuplicate}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setDuplicateProject(project);
-                                }}
-                              >
-                                <Copy size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                className="library-icon-action"
-                                aria-label={t.projectExportArchive}
-                                title={t.projectExportArchive}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setExportProject(project);
-                                }}
-                              >
-                                <Download size={14} />
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            className="library-icon-action library-delete-action"
-                            aria-label={t.deleteProject}
-                            title={t.deleteProject}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              openDeleteDialog(project);
-                            }}
+                        {!taskEntry && (
+                          <Link
+                            href={entryHref}
+                            className="library-resume"
+                            aria-label={openProjectLabel}
                           >
-                            <Trash2 size={15} />
-                          </button>
+                            <span>{t.creationScopeOpenProject}</span>
+                            <ArrowRight size={14} aria-hidden="true" />
+                          </Link>
+                        )}
+                        <div className="library-card-footer-meta">
+                          {lastActiveText && (
+                            <time
+                              className="library-card-updated"
+                              dateTime={new Date(project.updatedAt).toISOString()}
+                              title={lastActiveText}
+                            >
+                              {lastActiveText}
+                            </time>
+                          )}
+                          <div className="library-card-tools">
+                            {!isImporting && !isFailed && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="library-icon-action"
+                                  aria-label={t.projectDuplicate}
+                                  title={t.projectDuplicate}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setDuplicateProject(project);
+                                  }}
+                                >
+                                  <Copy size={14} aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="library-icon-action"
+                                  aria-label={t.projectExportArchive}
+                                  title={t.projectExportArchive}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setExportProject(project);
+                                  }}
+                                >
+                                  <Download size={14} aria-hidden="true" />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              className="library-icon-action library-delete-action"
+                              aria-label={t.deleteProject}
+                              title={t.deleteProject}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openDeleteDialog(project);
+                              }}
+                            >
+                              <Trash2 size={15} aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </article>
                   );
                 })}
                 {projects.data?.projects.length === 0 && (
-                  <div className="library-full library-glass">
+                  <div className="library-full">
                     <EmptyState
                       spec={{
                         variant: "action",
@@ -1196,48 +1308,65 @@ function ProjectsPage() {
                     />
                   </div>
                 )}
-                {/* D-012：过滤后为空不等于账号里没有项目——用户仍有项目，只是没有一条匹配搜索词。 */}
+                {/* D-012：过滤后为空不等于账号里没有项目——用户仍有项目，只是没有一条匹配搜索词。
+                    空态的第一动作是清空筛选，而不是再建一个项目。 */}
                 {(projects.data?.projects.length ?? 0) > 0 && visibleProjects.length === 0 && (
-                  <p
-                    className="library-full library-glass empty-state-text py-12 text-center"
+                  <div
+                    className="library-search-empty library-full"
                     data-testid="projects-search-empty"
                   >
-                    {t.projectsSearchEmpty}
-                  </p>
+                    <Search size={22} aria-hidden="true" />
+                    <p className="library-search-empty-text">{t.projectsSearchEmpty}</p>
+                    <button type="button" className="btn-ghost" onClick={clearSearch}>
+                      <X size={14} aria-hidden="true" />
+                      {t.clear}
+                    </button>
+                  </div>
                 )}
               </div>
             </section>
             {(projects.data?.trashedProjects.length ?? 0) > 0 && (
-              <section className="library-trash library-glass">
-                <h2 className="library-section-title">
+              <section
+                className="library-trash library-glass"
+                aria-labelledby="library-trash-title"
+              >
+                <header className="library-section-title">
                   <Trash2 size={16} aria-hidden="true" />
-                  {t.projectTrash}
-                </h2>
+                  <h2 id="library-trash-title">{t.projectTrash}</h2>
+                  <span className="library-count">{projects.data?.trashedProjects.length}</span>
+                </header>
                 <div className="library-trash-list">
                   {projects.data?.trashedProjects.map((project) => (
                     <div key={project.id} className="library-trash-row">
-                      <div className="min-w-0">
-                        <div className="truncate text-14 text-fg-heading">{project.name}</div>
-                        <div className="text-12 text-fg-subtle">
-                          {formatDate(project.deletedAt)}
-                        </div>
+                      <div className="library-trash-copy">
+                        <span className="library-trash-name" title={project.name}>
+                          {project.name}
+                        </span>
+                        {project.deletedAt > 0 && (
+                          <time
+                            className="library-trash-date"
+                            dateTime={new Date(project.deletedAt).toISOString()}
+                          >
+                            {formatProjectUpdatedAt(project.deletedAt, locale)}
+                          </time>
+                        )}
                       </div>
-                      <div className="flex gap-2">
+                      <div className="library-trash-actions">
                         <button
                           type="button"
-                          className="btn-ghost inline-flex items-center gap-1"
+                          className="btn-ghost"
                           disabled={restoreProject.isPending}
                           onClick={() => restoreProject.mutate(project.id)}
                         >
-                          <RotateCcw size={14} />
+                          <RotateCcw size={14} aria-hidden="true" />
                           {t.restore}
                         </button>
                         <button
                           type="button"
-                          className="btn-ghost inline-flex items-center gap-1"
+                          className="btn-ghost"
                           onClick={() => openDeleteDialog(project, "purge")}
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={14} aria-hidden="true" />
                           {t.deletePermanently}
                         </button>
                       </div>
@@ -1482,9 +1611,79 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
 
-/** 时间戳（ms，epoch）→ 当前区域设置的时间文本；回收站列表用它显示删除时间。 */
-function formatDate(value: number): string {
-  return new Date(value).toLocaleString();
+/** 语言 → `Intl` 区域标识；未知语言（旧数据）原样交给 `Intl.DateTimeFormat` 兜底。 */
+const DATE_LOCALES: Record<string, string> = { en: "en-US", zh: "zh-CN", ja: "ja-JP" };
+const DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * 时间戳（ms，epoch）→ 当前界面语言的日期时间文本，用于「最近活动」与回收站删除时间。
+ *
+ * 0/NaN 返回空串：旧行没有时间时宁可什么都不显示，也不写一个编出来的日期。
+ */
+function formatProjectUpdatedAt(value: number, locale: string): string {
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const tag = DATE_LOCALES[locale] ?? locale;
+  let formatter = DATE_FORMATTERS.get(tag);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(tag, { dateStyle: "medium", timeStyle: "short" });
+    DATE_FORMATTERS.set(tag, formatter);
+  }
+  return formatter.format(new Date(value));
+}
+
+/**
+ * 单集时长（秒）→ `m:ss` / `h:mm:ss`（DESIGN §3.4 的时长格式）。
+ *
+ * 只做展示；0 或非法值按 `0:00`，不参与任何时间计算。
+ */
+function formatEpisodeDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0:00";
+  const total = Math.round(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+  const paddedRest = String(rest).padStart(2, "0");
+  if (hours > 0) return `${hours}:${String(minutes).padStart(2, "0")}:${paddedRest}`;
+  return `${minutes}:${paddedRest}`;
+}
+
+/**
+ * 列表筛选：项目名、简介、题材与场景类型任一包含关键词即命中（大小写不敏感，去首尾空白）。
+ *
+ * 只用项目摘要里已有的字段，不额外请求也不读任务/进度；空关键词命中全部。
+ */
+function matchesProjectQuery(
+  project: ProjectSummaryDto,
+  query: string,
+  t: Record<string, string | undefined>,
+  typeLabel?: string,
+): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const haystack = [
+    project.name,
+    project.intro,
+    project.genre,
+    projectGenreLabel(project.genre, t),
+    typeLabel ?? projectTypeDisplayName(project.projectType, t),
+  ]
+    .join("\n")
+    .toLowerCase();
+  return haystack.includes(needle);
+}
+
+/**
+ * 列表排序：最近更新优先；`updatedAt` 相同或缺失时按名字稳定排序。
+ *
+ * 返回新数组，不改共享查询缓存里的原列表。排序只反映真实时间戳，不推测进度。
+ */
+function sortProjectsByRecency(projects: ProjectSummaryDto[]): ProjectSummaryDto[] {
+  return [...projects].sort((a, b) => {
+    const aTime = Number.isFinite(a.updatedAt) ? a.updatedAt : 0;
+    const bTime = Number.isFinite(b.updatedAt) ? b.updatedAt : 0;
+    if (aTime !== bTime) return bTime - aTime;
+    return a.name.localeCompare(b.name);
+  });
 }
 
 /** 媒体类型 → 词典 key 的映射；key 写错时退回显示 key 本身（见 `mediaKindLabel`）。 */
@@ -1537,8 +1736,8 @@ function templateGraphSizeLabel(
 /**
  * 页面组件的导出形态。
  *
- * `Object.assign` 把 `getProjectCreateDefaults` 与两个纯展示判定挂在页面上，同目录的 `page.test.ts`
- * 据此直接断言默认值、题材名与空态入口规则，不必渲染组件。
+ * `Object.assign` 把纯函数挂在页面上，同目录测试据此直接断言默认值、题材名、空闲入口规则、
+ * 时长/日期格式与筛选排序，不必渲染组件；页面内部的筛选与排序也用同一组函数。
  */
 export default Object.assign(ProjectsPage, {
   getProjectCreateDefaults,
@@ -1546,4 +1745,8 @@ export default Object.assign(ProjectsPage, {
   showHeaderNewProject,
   projectEpisodeCountLabel,
   templateGraphSizeLabel,
+  matchesProjectQuery,
+  sortProjectsByRecency,
+  formatEpisodeDuration,
+  formatProjectUpdatedAt,
 });

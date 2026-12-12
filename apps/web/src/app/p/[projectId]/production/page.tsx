@@ -98,11 +98,11 @@ import {
   nextStepLabel,
 } from "@/components/production/ProductionStep";
 import { ProductionVideoModelControl } from "@/components/production/ProductionVideoModelControl";
+import { ReviewAnnotations } from "@/components/production/ReviewAnnotations";
 import {
   StoryboardShotEditor,
   type StoryboardShotPatch,
 } from "@/components/production/StoryboardShotEditor";
-import { ReviewAnnotations } from "@/components/production/ReviewAnnotations";
 import { VisualContinuityPanel } from "@/components/production/VisualContinuityPanel";
 import { useStoryboardBatch } from "@/components/production/useStoryboardBatch";
 import { ModelPicker } from "@/components/settings/ModelPicker";
@@ -415,6 +415,7 @@ function ProductionPageBody() {
     queryFn: () => api<{ project: { projectType: string } }>(`/api/projects/${projectId}`),
   });
   const isAdSeries = project.data?.project.projectType === "ad_series";
+  const isComic = project.data?.project.projectType === "comic_drama";
 
   const episodes = useQuery({
     queryKey: ["episodes", projectId],
@@ -557,6 +558,14 @@ function ProductionPageBody() {
   return (
     <div className="stage-screen production-screen">
       <PageToolbar title={t.production} bleed className="production-heading">
+        {isComic && !selected && !episodes.isLoading && (
+          <Link
+            className="btn btn-outline production-finish-entry"
+            href={`/p/${projectId}/production/finish`}
+          >
+            {t.finishTitle}
+          </Link>
+        )}
         {selected && (
           <div className="production-episode-row" data-testid="production-episode-row">
             <EpisodeSelect
@@ -731,6 +740,7 @@ function ProductionPageBody() {
               <EpisodeTracksPanel
                 key={episodeId}
                 projectId={projectId}
+                isComic={isComic}
                 episodeId={episodeId}
                 focusedTrackId={focusTarget?.kind === "videoTrack" ? focusTarget.id : undefined}
                 videoModel={manualVideoModel ? videoModel : null}
@@ -951,6 +961,16 @@ function EpisodeAssetsPanel({
     refetchInterval: activeOnlyQueryRefetchInterval(5000),
   });
   const referencedLinks = storyboardRefs.data?.storyboardAssets ?? [];
+  const assetLabels: Record<string, string> = {
+    character: t.assetCategoryCharacter,
+    scene: t.assetCategoryScene,
+    prop: t.assetCategoryProp,
+    clip: t.assetCategoryClip,
+    audio: t.assetCategoryAudio,
+    gameplay_clip: t.gameplayClips,
+    card_art: t.cardArt,
+    ui_capture: t.uiCaptures,
+  };
   const episodeAssetIds = new Set((data.data?.assets ?? []).map((asset) => asset.id));
   const hasMissingReferences = referencedLinks.some(
     (link) => (link.assetKind ?? "asset") === "asset" && !episodeAssetIds.has(link.assetId),
@@ -1462,7 +1482,9 @@ function EpisodeAssetsPanel({
                     }
                     headerMeta={
                       <>
-                        <span className="chip bg-chip text-fg-muted">{asset.type}</span>
+                        <span className="chip bg-chip text-fg-muted">
+                          {assetLabels[asset.type] ?? asset.type}
+                        </span>
                         <StateChip state={displayState} />
                       </>
                     }
@@ -2584,41 +2606,44 @@ function EpisodeStoryboardTable({
                       labels={reviewAnnotationLabels(t)}
                     />
                     {hasVersions && (
-                      <button
-                        type="button"
-                        className="btn-ghost production-versions-toggle"
-                        aria-expanded={versionsExpanded}
-                        aria-controls={versionsId}
-                        aria-description={
-                          pendingVersions.length
+                      <>
+                        <span className="sr-only" id={`${versionsId}-hint`}>
+                          {pendingVersions.length
                             ? t.candidateAdoptHint
                             : approvableImages.length
                               ? t.candidateApproveKeyframe
                               : showAudioStrip || legacyAudioPath
                                 ? t.audio
-                                : undefined
-                        }
-                        onClick={() =>
-                          setVersionsExpanded(row.id, !versionsExpanded, attentionItems)
-                        }
-                      >
-                        {versionsExpanded ? (
-                          <ChevronDown size={14} aria-hidden="true" />
-                        ) : (
-                          <ChevronRight size={14} aria-hidden="true" />
-                        )}
-                        {candidateCount ? `${t.candidates} ${candidateCount}` : t.audio}
-                        {(pendingVersions.length > 0 || approvableImages.length > 0) && (
-                          <CircleAlert
-                            size={14}
-                            className="text-status-awaiting-fg"
-                            aria-hidden="true"
-                          />
-                        )}
-                        {(showAudioStrip || legacyAudioPath) && (
-                          <AudioLines size={14} aria-hidden="true" />
-                        )}
-                      </button>
+                                : null}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn-ghost production-versions-toggle"
+                          aria-expanded={versionsExpanded}
+                          aria-controls={versionsId}
+                          aria-describedby={`${versionsId}-hint`}
+                          onClick={() =>
+                            setVersionsExpanded(row.id, !versionsExpanded, attentionItems)
+                          }
+                        >
+                          {versionsExpanded ? (
+                            <ChevronDown size={14} aria-hidden="true" />
+                          ) : (
+                            <ChevronRight size={14} aria-hidden="true" />
+                          )}
+                          {candidateCount ? `${t.candidates} ${candidateCount}` : t.audio}
+                          {(pendingVersions.length > 0 || approvableImages.length > 0) && (
+                            <CircleAlert
+                              size={14}
+                              className="text-status-awaiting-fg"
+                              aria-hidden="true"
+                            />
+                          )}
+                          {(showAudioStrip || legacyAudioPath) && (
+                            <AudioLines size={14} aria-hidden="true" />
+                          )}
+                        </button>
+                      </>
                     )}
                   </div>
                 </footer>
@@ -2834,6 +2859,7 @@ interface TrackReference {
  */
 function EpisodeTracksPanel({
   projectId,
+  isComic,
   episodeId,
   focusedTrackId,
   videoModel,
@@ -2841,6 +2867,7 @@ function EpisodeTracksPanel({
   onGoToStoryboardTable,
   onGoToAudio,
 }: {
+  isComic: boolean;
   projectId: string;
   episodeId: string;
   focusedTrackId?: string;
@@ -3234,13 +3261,25 @@ function EpisodeTracksPanel({
       if (!first || !clip) return null;
       const name = `#${first.order + 1}`;
       return (
-        <button
-          type="button"
-          className="btn"
-          onClick={() => setPreview(candidatePreviewItem(clip, name, "video", ratio, first.prompt))}
-        >
-          {t.previewLabel} {name}
-        </button>
+        <>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() =>
+              setPreview(candidatePreviewItem(clip, name, "video", ratio, first.prompt))
+            }
+          >
+            {t.previewLabel} {name}
+          </button>
+          {isComic && (
+            <Link
+              className="btn"
+              href={`/p/${projectId}/production/finish?scriptEpisodeId=${encodeURIComponent(episodeId)}`}
+            >
+              {t.finishTitle}
+            </Link>
+          )}
+        </>
       );
     }
     if (!tracks.length || missingKeyframeTrackIds.length) {
@@ -3561,10 +3600,7 @@ function EpisodeTracksPanel({
                   </p>
                 )}
                 {track.prompt && (
-                  <p
-                    className="production-track-prompt"
-                    title={track.prompt}
-                  >
+                  <p className="production-track-prompt" title={track.prompt}>
                     <span className="font-sans font-medium text-fg">{t.assetPromptLabel}</span>
                     <AssetMentionText text={track.prompt} catalog={assetCatalog} />
                   </p>

@@ -3,14 +3,14 @@
 /**
  * 中央工作区：Hero 空态与已提交会话的时间线视图，纯 props 驱动（D-012）。
  *
- * owner：中央区域的布局 owner；composer、项目架、锁定 chip、时间线都是 shell 传入的槽位，
- * 本组件不取数，也不持有草稿状态。
+ * owner：中央区域的布局 owner；composer、项目架、锁定 chip、会话标题与时间线都是 shell 传入的
+ * 槽位，本组件不取数，也不持有草稿状态。
  * 视图来源：`resolveWorkspaceView(restorePhase, activeThreadId)`（`creationWorkspaceModel.ts`）
  * 四选一。
  * 状态集合：
  *   - empty：创作标题、提示词输入卡和最近项目。
- *   - timeline：请求时间线在前，composer 在后，按 CSS sticky 底部停靠；
- *     两者均留在文档流，最后一条结果可完整滚出输入区；
+ *   - timeline：会话标题与锁定作用域在最上，请求时间线居中，composer 在后，按 CSS sticky
+ *     底部停靠；两者均留在文档流，最后一条结果可完整滚出输入区；
  *   - restore-loading / restore-failed：由 `restorePhase` 驱动（D-002 #7），失败态在传了
  *     `onRetryRestore` 时给重试按钮。
  * 响应式档位：布局与断点在 creationHome.css，本组件不判定档位。
@@ -31,8 +31,10 @@ export interface CreationWorkspaceProps {
   composer: ReactNode;
   /** 未提交会话的项目架槽位，渲染在 composer 下方 20px（D-003）。 */
   scopeShelf?: ReactNode;
-  /** 已提交会话的锁定范围 chip 槽位（在 composer 停靠区上方）。 */
+  /** 已提交会话的锁定范围 chip 槽位（在会话标题行）。 */
   scopeChip?: ReactNode;
+  /** 已提交会话的标题；与 scopeChip 一起组成时间线顶部的会话上下文行。 */
+  sessionTitle?: string;
   /**
    * 活动会话的时间线内容（owner 是 `CreationTimeline`）。
    * 原样渲染进可滚动的时间线区域。
@@ -89,13 +91,24 @@ export function CreationWorkspace(props: CreationWorkspaceProps) {
   }
 
   if (view === "timeline") {
+    const sessionTitle = props.sessionTitle?.trim() || null;
+    const hasSessionHead = Boolean(sessionTitle || props.scopeChip);
     return (
       <div className="creation-workspace" data-workspace-view="timeline">
         <div className="creation-workspace-timeline">
+          {hasSessionHead && (
+            <header className="creation-session-head">
+              {sessionTitle && (
+                <h2 className="creation-session-title" title={sessionTitle}>
+                  {sessionTitle}
+                </h2>
+              )}
+              {props.scopeChip}
+            </header>
+          )}
           {props.timeline ?? <CreationTimelineSlot />}
         </div>
         <div className="creation-composer-dock">
-          {props.scopeChip}
           <div className="creation-composer-dock-card">{props.composer}</div>
         </div>
       </div>

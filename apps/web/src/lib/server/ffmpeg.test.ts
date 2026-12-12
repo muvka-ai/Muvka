@@ -339,6 +339,30 @@ describe("确定性视频转场预设", () => {
     );
   });
 
+  it("硬切整集的静音底轨按实际时长拼接，分层对白尾部不会被重叠时间截断", () => {
+    const segments = [1, 2, 3].map((n) => ({
+      path: `s${n}.mp4`,
+      kind: "cg" as const,
+      hasAudio: false,
+      durationSec: 3,
+    }));
+    for (const stems of [undefined, { dialogue: "voice.wav" }]) {
+      const filter = getFilterComplex(
+        buildCompositeFfmpegArgs({ segments, outputPath: "episode.mp4", stems }),
+      );
+      expect(filter).toContain("[a0][a1][a2]concat=n=3:v=0:a=1");
+      expect(filter).not.toContain("acrossfade");
+    }
+    const fade = getFilterComplex(
+      buildCompositeFfmpegArgs({
+        segments,
+        outputPath: "episode.mp4",
+        transitionPreset: "crossfade",
+      }),
+    );
+    expect(fade).toContain("acrossfade=d=0.500");
+  });
+
   it("crossfade 按片段累计时长生成稳定的 fade offset，并同步音频淡化", () => {
     const input = {
       segments: [

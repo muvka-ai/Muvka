@@ -22,6 +22,8 @@ import {
 import { storyboardDialogueLines } from "@muvka/shared";
 import { canonicalJsonStringify } from "@muvka/shared/canonicalJson";
 import { and, asc, eq, inArray } from "drizzle-orm";
+import type { StoryIssue, StoryProblem } from "./comicStoryContinuity";
+import { inspectComicOrder } from "./comicTrackOrder";
 import { resolveContinuityStaleness } from "./continuityStaleness";
 import { listProjectSoundChoices } from "./dataObjects/projectSoundChoiceCommands";
 import { listSoundEntries } from "./dataObjects/soundLibraryCommands";
@@ -88,7 +90,8 @@ export interface AssemblyReadiness {
   ready: boolean;
   /** 不能正式装配，但没有硬阻断：只能做草稿装配。 */
   draftOnly: boolean;
-  episodeBlockers: "no_tracks"[];
+  episodeBlockers: ("no_tracks" | StoryProblem)[];
+  storyIssue?: StoryIssue;
   tracks: TrackReadiness[];
   /** 装配源哈希（sha256 十六进制）；`timelineKey` 取前 16 位。 */
   sourceHash: string;
@@ -147,8 +150,12 @@ export interface AssemblySourceFacts {
 
 /** 装配源哈希：对规范 JSON 取 sha256。轨按集内顺序、素材选择与可选池已排序，入参顺序不影响结果。 */
 export function assemblySourceHash(facts: AssemblySourceFacts): string {
+  // 多轨硬切的无声底轨改为等长拼接。避免复用短音轨整集，单轨成片及各轨母版仍可复用。
+  const audioRecipe = facts.tracks.length > 1 ? { episodeAudio: "full_duration_v1" } : {};
   return createHash("sha256")
-    .update(canonicalJsonStringify({ recipeVersion: ASSEMBLY_RECIPE_VERSION, ...facts }))
+    .update(
+      canonicalJsonStringify({ recipeVersion: ASSEMBLY_RECIPE_VERSION, ...audioRecipe, ...facts }),
+    )
     .digest("hex");
 }
 
@@ -335,13 +342,18 @@ export async function deliveryAssemblyReadiness(
     .map((entry) => entry.id)
     .sort();
 
-  const episodeBlockers: "no_tracks"[] = tracks.length === 0 ? ["no_tracks"] : [];
+  const episodeBlockers: AssemblyReadiness["episodeBlockers"] =
+    tracks.length === 0 ? ["no_tracks"] : [];
+  // Empty memberships already carry a track_without_shots blocker.
+  const { issue: storyIssue } = inspectComicOrder(db, projectId, scriptEpisodeId, hashTracks);
+  if (storyIssue) episodeBlockers.push(storyIssue.code);
   const hardBlocked = episodeBlockers.length > 0 || tracks.some((t) => t.blockers.length > 0);
   const anyDraftOnly = tracks.some((t) => t.draftOnly.length > 0);
   return {
     ready: !hardBlocked && !anyDraftOnly,
     draftOnly: !hardBlocked && anyDraftOnly,
     episodeBlockers,
+    ...(storyIssue ? { storyIssue } : {}),
     tracks,
     sourceHash: assemblySourceHash({
       tracks: hashTracks,

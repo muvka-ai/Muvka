@@ -41,6 +41,7 @@ import {
 import type { TaskRow } from "@muvka/tasks";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as reviewSource from "./comicReviewSource";
 import type {
   ContinuityFrameObservation,
   ContinuityVisionAnalyzer,
@@ -978,6 +979,64 @@ function frameExtractor() {
 }
 
 describe("video worker visual gate selection", () => {
+  it("a review retake uses only the current correction and retains the prior cut even on a pass", async () => {
+    const model = encodeModelRef("generic-video", "seedance-2-0");
+    const db = makeDb("generic-video");
+    addGatedTrack(db, model);
+    const key = "a".repeat(64);
+    const correction = "Keep the envelope in her right hand";
+    const candidateId = "old";
+    db.insert(videoCandidates)
+      .values({
+        id: candidateId,
+        projectId: "prj_1",
+        trackId: "track_1",
+        state: "succeeded",
+        filePath: "storage/videos/old.mp4",
+        durationSec: 6,
+        createdAt: 1,
+      } as typeof videoCandidates.$inferInsert)
+      .run();
+    db.update(videoTracks).set({ selectedCandidateId: candidateId }).run();
+    const spy = vi.spyOn(reviewSource, "readComicReview").mockReturnValue({
+      view: {
+        key,
+        state: "attention",
+        items: [{ trackId: "track_1", candidateId, retake: true, correction }],
+      },
+    } as reviewSource.ComicSource);
+    try {
+      const run = (change: string) =>
+        runVideoGeneration(
+          db,
+          {
+            ...task(model),
+            payload: { comicRetake: { key, candidateId, episodeId: "ep", correction: change } },
+          },
+          undefined,
+          undefined,
+          {
+            analyzeFrame: analyzerWith("match"),
+            extractVideoFrames: frameExtractor(),
+            visionModelId: "continuity-vision-test",
+          },
+        );
+      await expect(run("unreviewed edit")).rejects.toThrow("version_conflict");
+      expect(capture.generic).toHaveLength(0);
+      await run(correction);
+      expect(capture.generic).toHaveLength(1);
+      expect(JSON.stringify(capture.generic[0])).toContain(correction);
+      expect(db.select().from(videoCandidates).all()).toHaveLength(2);
+      expect(db.select().from(deliveryGateRuns).get()?.status).toBe("pass");
+      expect(db.select().from(videoTracks).get()).toMatchObject({
+        selectedCandidateId: candidateId,
+        prompt: "Hero searches the station",
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("selects the single-shot result only after the visual gate passes", async () => {
     const model = encodeModelRef("generic-video", "seedance-2-0");
     const db = makeDb("generic-video");

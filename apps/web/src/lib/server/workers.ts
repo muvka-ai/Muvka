@@ -198,6 +198,8 @@ import {
   comfySubmissionClass,
   markComfySubmissionRetryPolicy,
 } from "./comfySubmissionError";
+import { comicCrew, crewText, plannedHandoff } from "./comicCrew";
+import { readComicReview, retakeFor, retakeSchema } from "./comicReviewSource";
 import { withCreditCharge } from "./commerce";
 import {
   type CompiledContinuityMaterials,
@@ -5501,6 +5503,23 @@ export async function runVideoGeneration(
   );
   // D-305：H3 对白镜头改走口型图并按台词时长对齐；其余镜头保持原模型。
   const shotPlan = decodePerShotPromptDocument(track.prompt, track.durationSec);
+  const retake =
+    task.payload?.comicRetake !== undefined ? retakeSchema.parse(task.payload.comicRetake) : null;
+  if (retake) {
+    const latest = retakeFor(
+      readComicReview(db, task.projectId, retake.episodeId).view,
+      track.id,
+      retake.key,
+    );
+    if (
+      !latest ||
+      latest.candidateId !== track.selectedCandidateId ||
+      latest.candidateId !== retake.candidateId ||
+      latest.correction !== retake.correction ||
+      shotPlan.length !== 1
+    )
+      throw new Error("version_conflict");
+  }
   const dialogueRoute =
     shotPlan.length === 1
       ? planDialogueVideoRoute(db, {
@@ -5637,7 +5656,12 @@ export async function runVideoGeneration(
       groupId: `${trackId}:shot:${shot.index}`,
       manifest: continuity.value.manifest,
       profile,
-      slice: { ...continuity.value.slice, goal: shot.prompt },
+      slice: {
+        ...continuity.value.slice,
+        goal: retake
+          ? `${shot.prompt}\n本镜修正（保留人物身份、景别和原台词）：${retake.correction}`
+          : shot.prompt,
+      },
       carrierPlan: carrierPlan.value,
       options: {
         targetDurationMs: Math.round(shot.durationSec * 1000),
@@ -5942,6 +5966,9 @@ export async function runVideoGeneration(
         stale: assessed.gate?.stale ?? false,
         selectable: assessed.selectable,
       });
+      // A review retake is an alternative for the creator to compare. Preserve the adopted cut
+      // even under automatic adoption, but still record the same candidate quality evidence.
+      if (retake) return;
       if (assessed.selectable) {
         const updated = updateTrack(
           db,
@@ -7317,6 +7344,8 @@ async function englishVisibleDescriptionForShot(
   desc: ReturnType<typeof VideoDescSchema.parse>,
   assetIds: string[],
   catalog: ReturnType<typeof assetMentionCatalog>,
+  direction: string,
+  previous: string,
 ): Promise<string | undefined> {
   const model = defaultTextModelName(db, projectId);
   if (!model) return undefined;
@@ -7356,8 +7385,8 @@ async function englishVisibleDescriptionForShot(
   }
   return composeShotEnglishDescription({ desc, subjects, cast }, async ({ system, user }) => {
     const response = await llm.call({
-      system,
-      messages: [{ role: "user", content: user }],
+      system: direction ? `${direction}\n${system}` : system,
+      messages: [{ role: "user", content: previous + user }],
       tools: [],
       model,
       purpose: "worker_text",
@@ -7374,13 +7403,20 @@ async function englishVisibleDescriptionForShot(
 async function synthesizeTrackNarrative(
   db: MuvkaDb,
   projectId: string,
-  input: { shots: TrackShotFact[]; styleText: string | null; totalDurationSec: number },
+  input: {
+    shots: TrackShotFact[];
+    styleText: string | null;
+    totalDurationSec: number;
+    direction: string;
+    previous: string;
+  },
 ): Promise<string> {
   if (input.shots.length === 0) throw new Error("视频叙事合成缺少有序分镜事实");
   const model = defaultTextModelName(db, projectId);
   if (!model) throw new Error("视频叙事合成缺少可用文本模型，请先配置文本模型");
 
   const system = [
+    ...(input.direction ? [input.direction] : []),
     "你是视频分镜叙事合成器。基于按顺序给出的分镜结构化事实，合成一段连贯、忠于事实的视频画面叙事，用于驱动视频模型。",
     "硬规则：严格按分镜顺序串联；只使用所给事实，不得新增分镜没有的角色、道具或情节；不得输出对白/字幕正文、水印、音乐或解释；输出纯文本叙事，不要 Markdown 围栏。",
   ].join("\n");
@@ -7390,7 +7426,7 @@ async function synthesizeTrackNarrative(
     messages.push({ role: "assistant", content: `视频视觉风格约束：${input.styleText}` });
   messages.push({
     role: "user",
-    content: `总时长约 ${input.totalDurationSec}s。按顺序合成连贯画面叙事：\n${facts}`,
+    content: `${input.previous}总时长约 ${input.totalDurationSec}s。按顺序合成连贯画面叙事：\n${facts}`,
   });
 
   const llm = buildRecordingLlmClient(db, projectId, "task:video_prompt:narrative");
@@ -7472,6 +7508,17 @@ async function buildTrackVideoPrompt(
   const referenceImagePaths: string[] = [];
   const referencedAssetIds: string[] = [];
   const shotFacts: TrackShotFact[] = [];
+  const comic =
+    db
+      .select({ type: projects.projectType })
+      .from(projects)
+      .where(eq(projects.id, task.projectId))
+      .get()?.type === "comic_drama";
+  const crew = comic
+    ? comicCrew(format === "minimax_h3_basic" ? "storyboard_image" : "track_narrative")
+    : [];
+  const direction = crewText(crew);
+  const handoff = crew.some((s) => s.name === "comic-shot-handoff");
   for (const row of rows) {
     const desc = VideoDescSchema.parse(row.videoDesc);
     const linkedAssetRefs =
@@ -7497,7 +7544,15 @@ async function buildTrackVideoPrompt(
     // H3 基础档只发英文可见内容；其他格式保持原样。
     const visibleDescription =
       format === "minimax_h3_basic"
-        ? await englishVisibleDescriptionForShot(db, task.projectId, desc, assetIds, catalog)
+        ? await englishVisibleDescriptionForShot(
+            db,
+            task.projectId,
+            desc,
+            assetIds,
+            catalog,
+            direction,
+            handoff ? plannedHandoff(db, row) : "",
+          )
         : undefined;
     const built = buildVideoPrompt(format, {
       desc,
@@ -7519,6 +7574,8 @@ async function buildTrackVideoPrompt(
   const narrative =
     formatRequiresNarrative(format) && defaultTextModelName(db, task.projectId)
       ? await synthesizeTrackNarrative(db, task.projectId, {
+          direction,
+          previous: handoff && firstRow ? plannedHandoff(db, firstRow) : "",
           shots: shotFacts,
           styleText: styleFragment ?? null,
           totalDurationSec: durationSec,

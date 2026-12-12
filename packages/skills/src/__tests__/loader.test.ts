@@ -366,6 +366,16 @@ describe("FileSkillSource", () => {
       "director-camera-archetypes",
       "spatial-blocking-geometry",
       "vertical-drama-framing",
+      "comic-episode-finishing",
+      "comic-story-continuity",
+      "comic-series-memory",
+      "comic-shot-handoff",
+      "comic-performance",
+      "comic-dialogue-sync",
+      "comic-edit-rhythm",
+      "comic-shot-review",
+      "comic-targeted-retake",
+      "comic-audience-review",
       "comic-motion-directing",
       "action-choreography-techniques",
       "first-last-keyframe-techniques",
@@ -400,11 +410,11 @@ describe("FileSkillSource", () => {
       expect(skill?.disableModelInvocation, name).toBe(true);
     }
     // 当前已跟踪库总数；新增或删除库内容时应同时更新此契约和模型契约。
-    // 模型索引是 42：source-only 组与场景工作流组、生成提示词参考组全部索引隔离
+    // 模型索引是 52：source-only 组与场景工作流组、生成提示词参考组全部索引隔离
     // （前者靠 production_v1 source-only 标记，后两者靠 disable-model-invocation）。
-    expect(names).toHaveLength(99);
-    expect(new Set(names).size).toBe(99);
-    const modelIndexCount = 42;
+    expect(names).toHaveLength(109);
+    expect(new Set(names).size).toBe(109);
+    const modelIndexCount = 52;
     expect(source.index()).toHaveLength(modelIndexCount);
     expect(source.index().length).toBe(modelIndexCount);
     expect(source.diagnostics().filter((diagnostic) => diagnostic.severity === "error")).toEqual(

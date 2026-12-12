@@ -84,6 +84,7 @@ import {
   compileAssetImagePrompt,
   promptLooksPolished,
 } from "./assetPrompt";
+import { comicCrew, crewText } from "./comicCrew";
 import { updateAsset, updateDerivedAsset } from "./dataObjects/assetCommands";
 import { defaultModelRefForKind } from "./defaultModels";
 import { buildTextFallbackCard } from "./featureCards";
@@ -1679,8 +1680,21 @@ export function resolveObjectPrompt(
     const referenceSystemRule = refsText
       ? "引用标记规则：只使用下方引用映射中实际存在的 @图N；不得新增、改写或猜测引用编号。"
       : "引用标记规则：当前没有引用映射，输出中绝对禁止出现任何 @图N 标记；不得虚构引用对象。";
+    const direction = project.projectType === "comic_drama" ? comicCrew("storyboard_image") : [];
+    if (direction.length) {
+      add(
+        "comic_direction",
+        "production-skills",
+        "required",
+        direction,
+        ["constrain"],
+        "同场接镜与角色表演",
+      );
+    }
     system = promptSystem(
-      `${general.instructions}\n\n${styleSection}\n\n${referenceSystemRule}`,
+      [general.instructions, styleSection, crewText(direction), referenceSystemRule]
+        .filter(Boolean)
+        .join("\n\n"),
       profile,
     );
     // 没有引用映射时用另一套措辞：禁止凭空写出任何 @图N（模型曾拿脚本里的角色名猜出引用编号）。

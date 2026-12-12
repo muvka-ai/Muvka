@@ -1,9 +1,10 @@
+import { restoreComicOrder } from "@/lib/server/comicTrackOrder";
 /**
  * 视频轨列表的读入口与「按分集建轨」入口，制作页的视频轨道面板消费它。
  *
  * 数据通道：`videoTracks` + `videoCandidates` + 两条 join 行（分镜归属、媒体引用）+ 源分镜的
  * `updatedAt`/`videoDesc`/`blocking` → 本模块合并成带来源信息的 track 列表 → 制作面板；
- * 写侧只有 `POST`，委托 `buildEpisodeTracks`。
+ * POST 委托 buildEpisodeTracks，PATCH 只按已核对的分镜顺序调整现有轨。
  * 不变量：GET 在读之前会对指定分集补齐缺失的轨（`buildEpisodeTracks`，幂等），所以面板不需要
  * 额外的「建轨」步骤；`?view=summary` 会跳过候选、join 行与分镜字段，只回轨行本身。
  */
@@ -23,6 +24,27 @@ import { newId } from "@muvka/shared";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+
+/** Accept a previewed comic cut repair only. No arbitrary order or track ids come from the client. */
+export async function PATCH(req: Request, ctx: { params: Promise<{ projectId: string }> }) {
+  const { projectId } = await ctx.params;
+  if (!(await requireProject(projectId)))
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  const body = z
+    .object({ scriptEpisodeId: z.string().min(1), repairKey: z.string().regex(/^[a-f0-9]{64}$/) })
+    .strict()
+    .safeParse(await readJsonBodyOrNull(req));
+  if (!body.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
+  const ok = restoreComicOrder(
+    serverContext().db,
+    projectId,
+    body.data.scriptEpisodeId,
+    body.data.repairKey,
+  );
+  return ok
+    ? NextResponse.json({ ok: true })
+    : NextResponse.json({ error: "version_conflict" }, { status: 409 });
+}
 
 /**
  * 读视频轨；可用 `?scriptEpisodeId=` 限定一集，用 `?view=summary` 只读轨行。

@@ -25,6 +25,8 @@ if (process.env.TEST_WORKER_INDEX === undefined) {
 
 export default defineConfig({
   ...isolatedDesktop,
+  // Load the workspace packages as built ESM. Rewriting them to CommonJS breaks import.meta.url.
+  build: { external: ["**/packages/*/dist/**"] },
   testMatch: "src/app/productionFlow.e2e.test.tsx",
   outputDir: "test-results/productionFlow",
   use: { ...isolatedDesktop.use, baseURL },

@@ -100,13 +100,42 @@ body:has(.studio-project-shell) {
   border-color: var(--desk-signal);
 }
 
-/* The navigation is a row of instrument switches. The current switch has a short luminous contact. */
+/* Keep the project name, current stage and main production action visually distinct. */
 .studio-project-shell .project-masthead {
   background: var(--desk-inset);
   border-block-end-color: var(--desk-line);
 }
 .studio-project-shell .project-navigation {
   background: var(--desk-panel);
+}
+.project-finish-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 14px;
+  min-height: 36px;
+  border-radius: 8px;
+  background: var(--desk-signal);
+  color: var(--desk-on-action);
+  font-size: var(--text-14);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.project-finish-link:is(:hover, [aria-current]) {
+  background: var(--desk-selected);
+  color: var(--desk-signal);
+}
+.studio-project-shell .project-masthead :is(.project-switcher, .project-command, .project-utility) {
+  border-color: transparent;
+  background: transparent;
+  border-radius: 8px;
+}
+.studio-project-shell
+  .project-masthead
+  :is(.project-switcher, .project-command, .project-utility):hover {
+  background: var(--desk-key);
+  color: var(--desk-text);
 }
 .studio-project-shell :is(.project-command, .project-switcher, .project-utility) {
   border: 1px solid var(--desk-hairline);
@@ -128,25 +157,23 @@ body:has(.studio-project-shell) {
   color: var(--desk-signal);
 }
 .studio-project-shell .project-stage-strip {
-  gap: 2px;
-  padding-block: 4px;
+  gap: 4px;
+  padding-block: 6px;
 }
 .studio-project-shell .project-stage-strip a {
   padding: 5px clamp(9px, 1.05vw, 16px);
   border: 1px solid transparent;
-  border-inline-end-color: var(--desk-hairline);
-  border-radius: 2px;
+  border-radius: 8px;
   color: var(--desk-muted);
 }
 .studio-project-shell .project-stage-strip a[aria-current="page"] {
-  border-color: var(--desk-line);
+  border-color: transparent;
   background: var(--desk-selected);
   color: var(--desk-signal);
 }
 .studio-project-shell .project-stage-strip a[aria-current="page"]::after {
-  inset: auto auto -1px 8px;
-  width: 22px;
-  height: 3px;
+  inset: auto 25% -6px;
+  height: 2px;
   background: var(--desk-signal);
 }
 .studio-project-shell :is(.project-menu-popover, .panel-popover, .popover, .project-assistant-panel) {
@@ -194,14 +221,16 @@ body:has(.studio-project-shell) {
   display: flex;
   align-items: center;
   gap: 10px;
+  font-size: var(--text-24);
+  font-weight: 600;
 }
 .studio-project-shell .studio-stage-main .page-title::before {
   content: "";
   flex: none;
-  width: 5px;
-  height: .68em;
-  border-block: 3px solid var(--desk-signal);
-  border-inline-start: 1px solid var(--desk-signal);
+  width: 3px;
+  height: .85em;
+  background: var(--desk-signal);
+  border-radius: 2px;
   pointer-events: none;
 }
 
@@ -508,6 +537,17 @@ body:has(.studio-project-shell) {
     white-space: normal;
   }
   .studio-project-shell .project-utilities, .studio-project-shell .project-nav-actions { gap: 2px; }
+  .project-finish-link {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+    padding-inline: 8px;
+    gap: 4px;
+    font-size: var(--text-13);
+  }
+  .project-finish-link span {
+    max-width: 8em;
+  }
   .studio-project-shell .project-stage-strip { padding-block: 0; }
   .studio-project-shell .project-stage-strip a { padding-inline: 8px; }
   .studio-project-shell :is(.project-brand, .project-switcher, .project-menu-popover a, .project-stage-strip a),
@@ -536,6 +576,11 @@ body:has(.studio-project-shell) {
   .studio-project-shell .agent-welcome-mark { width: 32px; height: 32px; }
   .studio-project-shell .agent-conversation-stage [data-agent-chat-form] { padding: 6px; }
   .studio-project-shell :is(.studio-toolbar-actions, .tasks-filter-choices, .branch-tool-switch, .create-submit-row) :is(button, a) { min-height: 44px; }
+}
+@media (max-width: 374px) {
+  .project-finish-link span {
+    display: none;
+  }
 }
 @media (max-width: 767px), (pointer: coarse) {
   .studio-project-shell [data-media-frame="stage"] [data-control-bar="video"] {

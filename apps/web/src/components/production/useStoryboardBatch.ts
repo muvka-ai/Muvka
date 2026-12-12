@@ -23,7 +23,7 @@ export function useStoryboardBatch(projectId: string, confirm: ConfirmFn) {
     ids: string[],
     model: string | null,
     overwrite: boolean,
-    submit: () => Promise<unknown>,
+    submit?: () => Promise<unknown>,
     batch = true,
   ) => {
     if (!ids.length || busy.current) return false;
@@ -55,7 +55,7 @@ export function useStoryboardBatch(projectId: string, confirm: ConfirmFn) {
         if (!(await confirm({ title: t.batchGenerationTitle, message: parts.join(" ") })))
           return false;
       } else if (overwrite && !(await confirm(t.regenerateConfirm))) return false;
-      await submit();
+      await submit?.();
       return true;
     } finally {
       busy.current = false;

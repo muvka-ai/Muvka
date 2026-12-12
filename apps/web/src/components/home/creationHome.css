@@ -30,6 +30,28 @@
   font-family: var(--font-display);
   font-weight: 600;
 }
+/*
+ * 当前会话上下文：桌面/平板上顶栏只在标签切换之后露出正在编辑的会话名，
+ * 让「会话层级」在进入时间线后仍然可见；手机档空间让给历史/资产开关，靠抽屉与
+ * 时间线头部承担同样信息，因此这里默认隐藏。
+ */
+.creation-topbar-context {
+  display: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(34ch, 32vw);
+  overflow: hidden;
+  color: rgb(var(--mal-text-secondary));
+  font-size: var(--text-13);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 768px) {
+  .creation-topbar-context {
+    display: inline-block;
+  }
+}
 .creation-view-switch {
   display: inline-flex;
   gap: 3px;
@@ -117,6 +139,52 @@
 }
 .creation-shell .rail-session[data-active="true"] {
   background: var(--studio-wash);
+}
+/* 会话区标题：给左栏一个可见的分组层级；标题行固定，列表在下面滚动。 */
+.creation-rail-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  height: 100%;
+}
+.creation-rail-nav > div:last-child {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+.creation-rail-nav-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px 6px;
+}
+.creation-rail-nav-title {
+  min-width: 0;
+  overflow: hidden;
+  color: rgb(var(--mal-text-tertiary));
+  font-size: var(--text-11);
+  font-weight: 500;
+  letter-spacing: .04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.creation-rail-nav-count {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgb(var(--mal-chip));
+  color: rgb(var(--mal-text-tertiary));
+  font-size: var(--text-10);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .creation-center {
   position: relative;
@@ -207,6 +275,10 @@
 .creation-hero {
   display: grid;
   justify-items: start;
+  width: 100%;
+  /* 标题、输入卡与项目架共用同一条 1040px 的创作列：宽屏不把玻璃卡拉成一条长带。 */
+  max-width: 1040px;
+  margin-inline: auto;
   gap: 10px;
   padding-block: clamp(12px, 2.4vh, 24px) clamp(8px, 1.4vh, 16px);
 }
@@ -245,6 +317,7 @@
 .creation-composer-dock-card {
   position: relative;
   width: 100%;
+  max-width: 1040px;
   min-width: 0;
   margin: 0 auto;
   padding: clamp(14px, 2vw, 24px);
@@ -258,14 +331,21 @@
 .creation-composer-dock-card:focus-within {
   border-color: var(--studio-accent);
 }
+/* 项目架与上方的输入卡同宽、同一条中线，空态的三块内容因此对齐。 */
+.creation-empty-scope-shelf {
+  width: 100%;
+  max-width: 1040px;
+  margin-inline: auto;
+}
 .studio-composer-label {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 14px;
-  color: rgb(var(--mal-text-heading));
-  font-size: var(--text-14);
-  font-weight: 600;
+  margin-bottom: 10px;
+  /* 输入卡的字段名是标签，不是标题：压到 12/500 二级文字，把视觉权重让给提示词正文。 */
+  color: rgb(var(--mal-text-secondary));
+  font-size: var(--text-12);
+  font-weight: 500;
 }
 .studio-composer-label svg {
   color: var(--studio-accent);
@@ -293,8 +373,13 @@
     gap: 4px;
     padding-inline: 6px;
   }
+  /* 手机档顶栏只留图标：文字标签隐藏但 aria-label 保留可访问名，44px 热区不变。 */
   .creation-view-option {
+    min-width: 44px;
     padding-inline: 8px;
+  }
+  .creation-view-label {
+    display: none;
   }
   .creation-assets-label {
     display: none;
@@ -331,8 +416,42 @@
 }
 
 .creation-workspace-timeline {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
   min-height: 0;
+}
+
+/*
+ * 时间线顶部的会话上下文：标题与锁定作用域先说明「这是哪一轮」，再进入请求列表；
+ * 输入卡留在底部，滚动时不会把会话身份一起滚走（标题行在文档流内，随内容滚出）。
+ */
+.creation-session-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgb(var(--mal-border));
+}
+
+.creation-session-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: rgb(var(--mal-text-heading));
+  font-size: var(--text-18);
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creation-session-head .creation-scope-chip {
+  flex: 0 1 auto;
 }
 
 .creation-timeline-slot {
@@ -359,7 +478,7 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 24px 0 4px;
+  padding: 24px 0 max(4px, env(safe-area-inset-bottom));
   background: linear-gradient(to top, rgb(var(--mal-surface)) 62%, rgb(var(--mal-surface) / 0));
 }
 
@@ -1619,8 +1738,18 @@
 }
 
 @media (max-width: 767px) {
+  /* 手机档项目架只占一行、横向浏览：首屏不再被四张 88px 卡纵向推下去。 */
   .creation-scope-cards {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scroll-snap-type: x proximity;
+  }
+  .creation-scope-card {
+    flex: 0 0 min(84vw, 300px);
+    width: auto;
+    scroll-snap-align: start;
   }
 }
 
@@ -2416,12 +2545,26 @@
 
 .creation-inspector-panel {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-  height: 100%;
+  min-height: 0;
+  height: auto;
   padding: 12px;
   overflow-y: auto;
+}
+
+/*
+ * 选中的素材优先：有检查目标时把检查详情排到资产库之前，
+ * 用户从候选卡点「归档」进来先看到这个版本，而不是先滚过整页选择器。
+ */
+.creation-inspector-panel:has([data-inspector-metadata="true"]) .creation-inspector-picker {
+  order: 2;
+  padding-top: 12px;
+  padding-bottom: 0;
+  border-top: 1px solid rgb(var(--mal-border));
+  border-bottom: 0;
 }
 
 .creation-inspector-picker {
@@ -2941,6 +3084,43 @@
 }
 
 @media (max-width: 767px) {
+  /*
+   * 手机档资产检查器改为底部面板（D-030 / §9）：不再用 360px 侧滑遮住大半个工作区，
+   * 屏幕底部留出抓手与安全区，内容由面板自身滚动。
+   */
+  .creation-inspector {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    height: min(78dvh, 680px);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-inline-start: 0;
+    border-top: 1px solid var(--studio-edge);
+    border-radius: 12px 12px 0 0;
+    transform: translateY(105%);
+  }
+  .creation-shell[data-inspector-open="true"] .creation-inspector {
+    transform: none;
+  }
+  .creation-inspector::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    transform: translateX(-50%);
+    border-radius: 999px;
+    background: rgb(var(--mal-border-strong));
+  }
+  .studio-inspector-head {
+    min-height: 48px;
+    padding-top: 6px;
+  }
+  .creation-rail {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
   .generation-composer-spec {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

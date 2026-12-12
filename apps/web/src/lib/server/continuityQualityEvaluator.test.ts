@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AssetVisualSpecSchema } from "@muvka/shared";
@@ -9,7 +10,7 @@ import {
   createContinuityVisionAnalyzer,
   evaluateContinuityQuality,
 } from "./continuityQualityEvaluator";
-import { VISION_IMAGE_MAX_BYTES } from "./visionAttachment";
+import { VISION_IMAGE_MAX_BYTES, readVisionImageDataUrl } from "./visionAttachment";
 
 function subject(kind: ContinuityQualitySubject["kind"]): ContinuityQualitySubject {
   if (kind === "character") {
@@ -98,6 +99,49 @@ const base = {
   mediaPath: "C:\\private\\candidate.png?token=secret",
   visionModelId: "vision-model",
 };
+
+it.skipIf(spawnSync("ffmpeg", ["-version"]).status !== 0)(
+  "samples a relative video candidate under the configured data directory within the vision budget",
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), "muvka-evaluator-"));
+    vi.stubEnv("MUVKA_DATA_DIR", root);
+    try {
+      const ref = "storage/videos/test.mp4";
+      mkdirSync(join(root, "storage/videos"), { recursive: true });
+      execFileSync("ffmpeg", [
+        "-hide_banner",
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=720x1280:rate=24:duration=1",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:v",
+        "libx264",
+        join(root, ref),
+      ]);
+      const hero = subject("character");
+      const result = await evaluateContinuityQuality(
+        { ...base, mediaPath: ref, mediaKind: "video", durationSec: 1, subjects: [hero] },
+        {
+          analyzeFrame: async (frame) => {
+            expect(readVisionImageDataUrl(frame.imagePath)).toMatch(/^data:image\/jpeg;base64,/);
+            return [observation(hero)];
+          },
+        },
+      );
+      expect(result.calls).toEqual({ ffmpeg: 3, vision: 3 });
+      expect(result.status).toBe("pass");
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+  20000,
+);
 
 describe.each(["character", "scene", "prop"] as const)("%s continuity evidence", (kind) => {
   it("passes matching required facts", async () => {

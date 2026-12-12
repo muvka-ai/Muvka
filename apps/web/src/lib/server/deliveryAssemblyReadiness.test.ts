@@ -1,4 +1,4 @@
-import { storyboards, videoTracks } from "@muvka/db";
+import { projects, scriptEpisodes, storyboards, videoTracks } from "@muvka/db";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import {
@@ -9,6 +9,7 @@ import {
   makeAssemblyDb,
   selectTtsPremix,
 } from "./__fixtures__/deliveryAssemblyKit";
+import { restoreComicOrder } from "./comicTrackOrder";
 import { setProjectSoundChoice } from "./dataObjects/projectSoundChoiceCommands";
 import { type AssemblyReadinessDeps, deliveryAssemblyReadiness } from "./deliveryAssemblyReadiness";
 import { applyStoryboardEdit } from "./storyboardWrite";
@@ -51,6 +52,88 @@ function deps(override: DepsOverride = {}): AssemblyReadinessDeps {
 }
 
 describe("deliveryAssemblyReadiness（D-506、D-504）", () => {
+  it("blocks gaps, repeats and reversed cuts before assembly, without altering other project types", async () => {
+    const db = makeAssemblyDb();
+    try {
+      addTrack(db, 1);
+      addTrack(db, 2);
+      addTrack(db, 3);
+      const check = () => deliveryAssemblyReadiness(db, input(), deps());
+      expect((await check()).ready).toBe(true);
+      db.update(videoTracks).set({ order: 0 }).where(eq(videoTracks.id, "trk_2")).run();
+      expect((await check()).episodeBlockers).toContain("story_shot_order");
+      db.update(videoTracks).set({ order: 2 }).where(eq(videoTracks.id, "trk_2")).run();
+      db.update(storyboards).set({ trackId: null }).where(eq(storyboards.id, "sb_2")).run();
+      db.update(videoTracks).set({ storyboardId: "sb_1" }).where(eq(videoTracks.id, "trk_2")).run();
+      expect((await check()).episodeBlockers).toContain("story_repeat_shot");
+      db.update(videoTracks).set({ storyboardId: "sb_2" }).where(eq(videoTracks.id, "trk_2")).run();
+      db.insert(storyboards)
+        .values({
+          id: "extra",
+          projectId: KIT_PROJECT_ID,
+          scriptEpisodeId: KIT_EPISODE_ID,
+          episode: 1,
+          order: 4,
+          visualPrompt: "上车",
+          createdAt: 1,
+          updatedAt: 1,
+        })
+        .run();
+      expect((await check()).episodeBlockers).toContain("story_missing_shot");
+      db.update(projects).set({ projectType: "game_promo" }).run();
+      expect((await check()).ready).toBe(true);
+    } finally {
+      db.$client.close();
+    }
+  });
+  it("repairs only a complete permutation in the previewed episode and rejects stale or replayed requests", async () => {
+    const db = makeAssemblyDb();
+    try {
+      addTrack(db, 1);
+      addTrack(db, 2);
+      addTrack(db, 3);
+      const check = () => deliveryAssemblyReadiness(db, input(), deps());
+      const move = (order: number) =>
+        db.update(videoTracks).set({ order }).where(eq(videoTracks.id, "trk_1")).run();
+      move(4);
+      const first = (await check()).storyIssue?.repairKey;
+      expect(first).toBeTruthy();
+      const repair = (key: string, episode = KIT_EPISODE_ID) =>
+        restoreComicOrder(db, KIT_PROJECT_ID, episode, key);
+      expect(repair(first!, "another")).toBe(false);
+      db.update(scriptEpisodes).set({ content: "换了一集的剧本" }).run();
+      expect(repair(first!)).toBe(false);
+      const fresh = (await check()).storyIssue?.repairKey;
+      expect(fresh).toBeTruthy();
+      expect(repair(fresh!)).toBe(true);
+      expect(repair(fresh!)).toBe(false);
+      expect((await check()).ready).toBe(true);
+      db.update(storyboards).set({ trackId: null }).where(eq(storyboards.id, "sb_2")).run();
+      db.update(videoTracks).set({ storyboardId: "sb_1" }).where(eq(videoTracks.id, "trk_2")).run();
+      expect((await check()).storyIssue?.repairKey).toBeUndefined();
+    } finally {
+      db.$client.close();
+    }
+  });
+  it("rechecks dialogue order after the script changes even when all selected clips pass", async () => {
+    const db = makeAssemblyDb();
+    try {
+      addTrack(db, 1, { audioPath: "line.wav" });
+      db.update(scriptEpisodes).set({ content: "1-1 车站 夜/内\n人物：小竹\n小竹：收到。" }).run();
+      db.update(storyboards)
+        .set({ sceneNo: 1, videoDesc: { dialogue: [{ speaker: "小竹", line: "收到。" }] } })
+        .run();
+      expect((await deliveryAssemblyReadiness(db, input(), deps())).ready).toBe(true);
+      db.update(scriptEpisodes)
+        .set({ content: "1-1 车站 夜/内\n人物：小竹\n小竹：等一下。" })
+        .run();
+      expect((await deliveryAssemblyReadiness(db, input(), deps())).episodeBlockers).toContain(
+        "story_dialogue_conflict",
+      );
+    } finally {
+      db.$client.close();
+    }
+  });
   it("blocks an old recording after editing dialogue and accepts it again after undo", async () => {
     const db = makeAssemblyDb();
     const { storyboardId } = addTrack(db, 1, { dialogueLines: 1, audioPath: "original.wav" });

@@ -67,10 +67,12 @@
 .production-flow-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 4px;
+  background: var(--desk-panel, var(--studio-glass));
+  border-radius: 12px;
 }
 
 .production-flow-list > li {
@@ -86,10 +88,9 @@
   height: 100%;
   min-height: 46px;
   padding: 5px 8px;
-  border: 1px solid var(--desk-line, var(--studio-edge));
-  border-block-end-width: 3px;
-  border-radius: 4px 12px;
-  background: var(--desk-panel, var(--studio-glass));
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
   color: var(--desk-text, rgb(var(--mal-text-heading)));
   text-align: start;
   white-space: normal;
@@ -103,8 +104,7 @@
 }
 
 .production-flow .production-flow-step.btn[aria-current="step"] {
-  border-color: var(--desk-line, var(--studio-edge));
-  border-block-end-color: var(--desk-signal, var(--studio-accent));
+  border-color: var(--desk-hairline, var(--studio-edge));
   background: var(--desk-selected, var(--studio-wash));
   color: var(--desk-signal, var(--studio-accent));
   font-weight: 600;
@@ -831,7 +831,9 @@
   .production-shot-card > .production-card-copy { display: contents; }
   .production-shot-card > .production-card-copy::before { content: none; }
   .production-shot-card .production-card-copy > * { grid-column: 1 / 3; }
-  .production-shot-card .production-card-copy > .production-shot-text:first-child { grid-area: 2 / 2; }
+  .production-shot-card .production-card-copy > .production-shot-text:first-child {
+    grid-area: 2 / 2;
+  }
   .production-shot-card .production-shot-text {
     padding: 3px 6px;
     background: var(--shot-reading-surface);
@@ -981,7 +983,6 @@
     min-height: 44px;
     font-size: var(--text-12);
   }
-
 }
 
 @container production-desk (max-width: 40rem) {
@@ -1019,6 +1020,12 @@
   .production-card-preview {
     max-width: 100%;
     max-height: min(52vw, 13rem);
+  }
+}
+
+@container production-desk (max-width: 21rem) {
+  .production-flow-list > li {
+    flex-basis: 42%;
   }
 }
 

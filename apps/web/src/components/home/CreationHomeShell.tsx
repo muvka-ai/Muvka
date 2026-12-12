@@ -716,6 +716,13 @@ export function CreationHomeShell({
       ? { kind: "project", projectId: activeThread.projectId }
       : { kind: "private" }
     : null;
+  /**
+   * 顶栏与时间线头部共用的会话名。列表尚未返回目标会话时先用「无标题会话」占位，
+   * 避免首屏出现一条没有上下文的空时间线。
+   */
+  const activeThreadTitle = activeThreadId
+    ? activeThread?.title?.trim() || t.creationHomeUntitledSession
+    : null;
 
   /** 失效整个会话列表族（含各搜索词）；改名、收藏、删除、提交后都走它。 */
   const invalidateThreads = useCallback(
@@ -899,6 +906,15 @@ export function CreationHomeShell({
     );
     if (meUserId && typeof window !== "undefined") {
       writeLastOpenedThreadId(window.localStorage, meUserId, null);
+    }
+    // 新会话是「开始写」的动作：布局落定后把焦点交给提示词，键盘用户不必再 Tab 一圈。
+    // 用 rAF 等 React 提交新的空态（视图重排后再聚焦，避免焦点落在即将卸载的节点上）。
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLTextAreaElement>(".generation-composer-prompt-input")
+          ?.focus({ preventScroll: true });
+      });
     }
   }, [meUserId, draftStorage, flushDraft, loadDraft]);
 
@@ -1613,6 +1629,7 @@ export function CreationHomeShell({
         // 在这里不会被触发。
         restorePhase="ready"
         activeThreadId={activeThreadId}
+        sessionTitle={activeThreadTitle ?? undefined}
         composer={
           <GenerationComposer
             recipe={draftRecipe}
@@ -1825,6 +1842,7 @@ export function CreationHomeShell({
             <button
               type="button"
               role="tab"
+              aria-label={t.creationViewWorkspace}
               aria-selected={centerView === "workspace"}
               tabIndex={centerView === "workspace" ? 0 : -1}
               className="creation-view-option"
@@ -1832,11 +1850,12 @@ export function CreationHomeShell({
               onClick={() => setCenterView("workspace")}
             >
               <Clapperboard size={15} aria-hidden="true" />
-              {t.creationViewWorkspace}
+              <span className="creation-view-label">{t.creationViewWorkspace}</span>
             </button>
             <button
               type="button"
               role="tab"
+              aria-label={t.creationViewSpace}
               aria-selected={centerView === "space"}
               tabIndex={centerView === "space" ? 0 : -1}
               className="creation-view-option"
@@ -1844,10 +1863,15 @@ export function CreationHomeShell({
               onClick={() => setCenterView("space")}
             >
               <Layers3 size={15} aria-hidden="true" />
-              {t.creationViewSpace}
+              <span className="creation-view-label">{t.creationViewSpace}</span>
               {drafts.length > 0 && <span className="creation-view-dot" aria-hidden="true" />}
             </button>
           </div>
+        )}
+        {!children && activeThreadTitle && (
+          <span className="creation-topbar-context" title={activeThreadTitle}>
+            {activeThreadTitle}
+          </span>
         )}
         <div className="ml-auto flex items-center gap-1">
           <StudioBackdropControl />
@@ -1891,31 +1915,39 @@ export function CreationHomeShell({
         primaryAction={<HomeRailActions onNewThread={startNewDraft} />}
         search={<CreationSessionSearch query={searchQuery} onQueryChange={setSearchQuery} />}
         navigation={
-          <CreationSessionRail
-            hideHeader
-            items={railItems}
-            query={searchQuery}
-            onQueryChange={setSearchQuery}
-            activeThreadId={activeThreadId}
-            onSelectThread={openThread}
-            onNewThread={startNewDraft}
-            newThreadPending={false}
-            onRenameThread={(threadId, title) => renameThread.mutate({ id: threadId, title })}
-            onToggleFavorite={(threadId, favorite) =>
-              favoriteThread.mutate({ id: threadId, favorite })
-            }
-            pendingDeleteId={pendingDeleteId}
-            onDeleteRequest={setPendingDeleteId}
-            onDeleteConfirm={(threadId) => deleteThread.mutate(threadId)}
-            onDeleteCancel={() => setPendingDeleteId(null)}
-            deletePending={deleteThread.isPending}
-            hasMore={threadsQuery.hasNextPage ?? false}
-            loadMorePending={threadsQuery.isFetchingNextPage}
-            onLoadMore={() => void threadsQuery.fetchNextPage().catch(() => {})}
-            loadError={threadsQuery.isError}
-            onRetryLoad={() => void threadsQuery.refetch()}
-            draftThreadIds={draftThreadIds}
-          />
+          <div className="creation-rail-nav">
+            <div className="creation-rail-nav-head">
+              <span className="creation-rail-nav-title">{t.creationHomeSessionRail}</span>
+              <span className="creation-rail-nav-count" data-rail-count="true">
+                {threadsQuery.hasNextPage ? `${railItems.length}+` : railItems.length}
+              </span>
+            </div>
+            <CreationSessionRail
+              hideHeader
+              items={railItems}
+              query={searchQuery}
+              onQueryChange={setSearchQuery}
+              activeThreadId={activeThreadId}
+              onSelectThread={openThread}
+              onNewThread={startNewDraft}
+              newThreadPending={false}
+              onRenameThread={(threadId, title) => renameThread.mutate({ id: threadId, title })}
+              onToggleFavorite={(threadId, favorite) =>
+                favoriteThread.mutate({ id: threadId, favorite })
+              }
+              pendingDeleteId={pendingDeleteId}
+              onDeleteRequest={setPendingDeleteId}
+              onDeleteConfirm={(threadId) => deleteThread.mutate(threadId)}
+              onDeleteCancel={() => setPendingDeleteId(null)}
+              deletePending={deleteThread.isPending}
+              hasMore={threadsQuery.hasNextPage ?? false}
+              loadMorePending={threadsQuery.isFetchingNextPage}
+              onLoadMore={() => void threadsQuery.fetchNextPage().catch(() => {})}
+              loadError={threadsQuery.isError}
+              onRetryLoad={() => void threadsQuery.refetch()}
+              draftThreadIds={draftThreadIds}
+            />
+          </div>
         }
         status={<ConnectionStatusLight />}
         account={<AccountDock />}

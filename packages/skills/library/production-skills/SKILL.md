@@ -17,7 +17,7 @@ Any abbreviated examples later in this document describe intent only; issue the 
 
 生产、资产、分镜、视频轨与质检阶段共用的约束型技法集合，覆盖电影级场面调度、大师镜头流派、三维舞台几何走位、9:16 竖屏短剧构图、漫剧分格演出、动作戏三拍拆镜、首尾帧双端取态、角色三视图防崩脸、场景母版空间锚定、视频轨分轨编排与场记连续性核查。各成员按任务类型注入上下文，不直接代替执行层提交状态。
 
-## 成员（13）
+## 成员（15）
 
 | 技能 | 适用阶段与职责 |
 |------|------|
@@ -27,6 +27,16 @@ Any abbreviated examples later in this document describe intent only; issue the 
 | director-camera-archetypes | 六大导演镜头流派模板：悬疑压迫、框中框克制、空镜物哀、武侠借力、阶层几何、虚实匹配切，以及单集运镜预算控制 |
 | spatial-blocking-geometry | 三维舞台走位与三角机位几何：`blocking` 米级坐标换算、九宫格与 `facingDeg` 对照、Master/OTS/CU 三角机位与合法过轴路径 |
 | vertical-drama-framing | 9:16 竖屏微短剧构图与钩子：移动端字幕安全区避让、纵向纵深双人叠景、黄金前 3 秒钩子镜、爽点三连切与集尾卡点定格 |
+| comic-episode-finishing | 漫剧成片检查，按集核对叙事落点、接镜动作、逐句对白和声画分轨 |
+| comic-story-continuity | 剧情接续检查，把原剧本片段分配到镜头，追踪事件因果、动作进度和对白归属 |
+| comic-series-memory | 跨集剧情记忆，追踪前集结局、人物所知、未解伏笔和道具归属。 |
+| comic-shot-handoff | 镜头动作交接，用上一镜落点约束下一镜的起手动作、方向和持物状态。 |
+| comic-performance | 角色表演导演，把情绪转换为视线、呼吸、微动作和对白停顿。 |
+| comic-dialogue-sync | 对白与口型质检，核对说话人、画外音、对白时段和可见口型线索。 |
+| comic-edit-rhythm | 剪辑节奏指导，按情节转折、对白时长和反应镜安排切点。 |
+| comic-shot-review | AI 逐镜审片，比对已采用视频的实际样帧与分镜，定位人物、动作和道具偏差。 |
+| comic-targeted-retake | 问题镜头返工，按具体审片问题设计局部重拍，保留已采用版本。 |
+| comic-audience-review | 整集观众评审，从首次观看的角度检查因果链、信息揭示、情绪和结尾。 |
 | comic-motion-directing | 动态漫与漫剧分格演出：「主静辅动」防崩坏张力法则、漫画抽象符号可拍化转写、局部切格连击与拍二顿挫节奏 |
 | action-choreography-techniques | 动作武打与玄幻斗法拆镜：「蓄力前摇 → 交锋瞬态 → 受击余波」三拍拆镜铁律、招式飞行矢量守恒与物理打击感外化 |
 | first-last-keyframe-techniques | 首尾帧插值双端取态与形变预算：起幅/落幅配对取态、单镜旋转与景别安全跨度预算、遮挡擦除与跨镜接力 |

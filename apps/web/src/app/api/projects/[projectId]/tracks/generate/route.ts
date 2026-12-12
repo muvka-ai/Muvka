@@ -9,6 +9,7 @@
  * `assertTaskEntrypoint`、`resolveProjectTaskBinding` 与 `workflowBinding` 的调用形态。
  */
 import { readAutomationPolicy } from "@/lib/server/automationPolicyStore";
+import { ReviewError, readComicReview, retakeFor } from "@/lib/server/comicReviewSource";
 import { serverContext } from "@/lib/server/context";
 import { admitGenerationConsumer } from "@/lib/server/continuityGenerationConsumers";
 import { transitionTrackGeneration } from "@/lib/server/dataObjects/generationStateTransitions";
@@ -36,6 +37,7 @@ import {
   isGateAutomated,
   newId,
 } from "@muvka/shared";
+import { isActiveGenerationState } from "@muvka/shared/enums";
 import { and, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -55,6 +57,14 @@ function keyframeApprovalAutomated(db: ReturnType<typeof serverContext>["db"]): 
 
 const Body = z.object({
   trackIds: z.array(z.string()).min(1),
+  comicRetake: z
+    .object({
+      episodeId: z.string().min(1),
+      key: z.string().regex(/^[a-f0-9]{64}$/),
+      confirmed: z.literal(true),
+    })
+    .strict()
+    .optional(),
   /** null = 按「轨自己的 model → 项目视频默认模型」逐级回退。 */
   model: z.string().nullable().default(null),
   /** 用户在连续性提示上确认过；确认后附带审计原因并把操作人记成项目所有者。 */
@@ -169,6 +179,23 @@ export async function POST(req: Request, ctx: { params: Promise<{ projectId: str
   }
 
   const { db, taskCenter } = serverContext();
+  const review = parsed.data.comicRetake;
+  let comicRetake: (NonNullable<ReturnType<typeof retakeFor>> & { episodeId: string }) | undefined;
+  if (review) {
+    const [id] = parsed.data.trackIds;
+    if (parsed.data.trackIds.length !== 1 || !id)
+      return NextResponse.json({ error: "invalid_input" }, { status: 400 });
+    try {
+      const source = readComicReview(db, projectId, review.episodeId);
+      const correction = retakeFor(source.view, id, review.key);
+      if (!correction) return NextResponse.json({ error: "version_conflict" }, { status: 409 });
+      comicRetake = { ...correction, episodeId: review.episodeId };
+    } catch (e) {
+      if (e instanceof ReviewError)
+        return NextResponse.json({ error: e.code }, { status: e.status });
+      throw e;
+    }
+  }
   // 参数先于准入校验：冲突整批不建任务，也不触发批准首尾帧之类的副作用。
   let appliedParameters: ReturnType<typeof appliedModelParameters> = [];
   if (requestedParameters && parsed.data.model !== null) {
@@ -198,6 +225,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ projectId: str
     .select({
       id: videoTracks.id,
       order: videoTracks.order,
+      state: videoTracks.state,
       model: videoTracks.model,
       scriptEpisodeId: videoTracks.scriptEpisodeId,
       legacyScriptEpisodeId: storyboards.scriptEpisodeId,
@@ -215,6 +243,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ projectId: str
 
   // 预检：任一选中轨都解析不出模型来源（请求 → 轨 → 全局视频默认）时直接回 409，
   // 不排一个注定空转的任务。
+  if (comicRetake && (rows.length !== 1 || rows.some((row) => isActiveGenerationState(row.state))))
+    return NextResponse.json({ error: "version_conflict" }, { status: 409 });
   if (rows.some((row) => !(parsed.data.model ?? row.model ?? defaultModel))) {
     return NextResponse.json({ error: "model_not_configured", kind: "video" }, { status: 409 });
   }
@@ -316,6 +346,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ projectId: str
       description: `Generate video for track #${row.order + 1}`,
       payload: {
         desc: { key: "track_video", params: { order: row.order + 1 } },
+        ...(comicRetake ? { comicRetake } : {}),
         ...workflowBinding,
         // 空列表不写键：没设参数的任务 payload 与改动前逐字节一致。
         ...(appliedParameters.length > 0 ? { modelParameters: appliedParameters } : {}),

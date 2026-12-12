@@ -30,9 +30,17 @@ import { stageIcon } from "@/lib/scenarios/icons";
 import { type Scenario, getScenario } from "@/lib/scenarios/registry";
 import { PlanScenarioSchema } from "@muvka/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AudioLines, ChevronDown, Film, ListChecks, Search, WandSparkles } from "lucide-react";
+import {
+  AudioLines,
+  ChevronDown,
+  Clapperboard,
+  Film,
+  ListChecks,
+  Search,
+  WandSparkles,
+} from "lucide-react";
 import Link from "next/link";
-import { useParams, usePathname, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 /**
@@ -63,6 +71,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   );
   const [panelHost, setPanelHost] = useState<HTMLDivElement | null>(null);
   const base = `/p/${params.projectId}`;
+  const selectedEpisode = useSearchParams()?.get("scriptEpisodeId");
   // 身份走共享 owner（`["me"]`，与账户区同一份缓存，不额外发请求）；导航据此过滤管理员专属阶段。
   // 管理员的用户预览态下服务端已把 role 降级成 `user`，所以预览时导航与普通用户一致。
   const me = useCurrentUser();
@@ -203,6 +212,19 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
                 <ChevronDown size={14} aria-hidden="true" />
               </Link>
               <div className="project-utilities">
+                {project.data?.project.projectType === "comic_drama" &&
+                  nav.some((stage) => stage.id === "production") && (
+                    <Link
+                      className="project-finish-link"
+                      href={`${base}/production/finish${selectedEpisode ? `?scriptEpisodeId=${encodeURIComponent(selectedEpisode)}` : ""}`}
+                      aria-current={pathname === `${base}/production/finish` ? "page" : undefined}
+                      title={t.finishTitle}
+                      aria-label={t.finishTitle}
+                    >
+                      <Clapperboard size={16} aria-hidden="true" />
+                      <span>{t.finishTitle}</span>
+                    </Link>
+                  )}
                 <button
                   type="button"
                   className="project-command"
