@@ -217,5 +217,9 @@ export function deliveryArtifactPaths(
       return null;
     }
   };
-  return { outputPath, srtPath: present(sidecars.srt), creditsPath: present(sidecars.credits) };
+  return {
+    outputPath: present(outputPath),
+    srtPath: present(sidecars.srt),
+    creditsPath: present(sidecars.credits),
+  };
 }

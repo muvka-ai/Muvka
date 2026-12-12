@@ -27,7 +27,7 @@ import { ClipBriefSchema, newId, normalizeResolution, now } from "@muvka/shared"
 import { and, asc, eq, inArray } from "drizzle-orm";
 
 /**
- * 建轨并返回新建的轨 id；分镜顺序按 `order` 升序，轨的 `order` 从既有轨之后接着排。
+ * 建轨并返回新建的轨 id。漫剧的镜序按场次重置，新增轨从既有轨之后接着排。
  *
  * 已有的轨和已挂接的分镜都不动：重跑只会为新增分镜（或新增画幅）建轨。返回空数组表示
  * 这次没有需要新建的轨（分集没有分镜，或全部分镜都已挂接）。
@@ -37,13 +37,22 @@ export function buildEpisodeTracks(
   projectId: string,
   scriptEpisodeId: string,
 ): string[] {
+  const project = db
+    .select({ imageQuality: projects.imageQuality, projectType: projects.projectType })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .get();
   const rows = db
     .select()
     .from(storyboards)
     .where(
       and(eq(storyboards.projectId, projectId), eq(storyboards.scriptEpisodeId, scriptEpisodeId)),
     )
-    .orderBy(asc(storyboards.order))
+    .orderBy(
+      ...(project?.projectType === "comic_drama"
+        ? [asc(storyboards.sceneNo), asc(storyboards.order), asc(storyboards.id)]
+        : [asc(storyboards.order)]),
+    )
     .all();
   if (rows.length === 0) return [];
 
@@ -58,11 +67,6 @@ export function buildEpisodeTracks(
       : undefined,
   );
   const aspects: Array<string | null> = clipBrief.success ? clipBrief.data.aspects : [null];
-  const project = db
-    .select({ imageQuality: projects.imageQuality })
-    .from(projects)
-    .where(eq(projects.id, projectId))
-    .get();
   const resolution = clipBrief.success ? normalizeResolution(project?.imageQuality) : null;
 
   // 幂等键是「分镜 id : 画幅」，不带画幅的旧轨用空串占位——同一个分镜在不同画幅下各算一条待建轨。

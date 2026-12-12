@@ -15,6 +15,13 @@ import { useQuery } from "@tanstack/react-query";
 /** 预检的阻断原因（服务端 `AssemblyBlocker` + 集层面的 `no_tracks`）；每个码在诊断字典里有白话。 */
 export const ASSEMBLY_BLOCKERS = [
   "no_tracks",
+  "story_missing_shot",
+  "story_repeat_shot",
+  "story_shot_order",
+  "story_missing_beat",
+  "story_script_changed",
+  "story_dialogue_conflict",
+  "story_state_jump",
   "no_selected_video",
   "track_without_shots",
   "source_stale",
@@ -54,6 +61,7 @@ export interface TimelineRefView {
   outputCandidateId: string | null;
   /** 成片文件的 Data Root 相对引用；同名 `.srt` 并列在旁。服务端未提供时为空，播放与下载入口随之隐藏。 */
   outputPath?: string | null;
+  srtPath?: string | null;
 }
 
 export interface ReadinessView {
@@ -61,6 +69,7 @@ export interface ReadinessView {
   draftOnly: boolean;
   draft: boolean;
   episodeBlockers: string[];
+  storyIssue?: { code: string; shot: number; beat?: number; repairKey?: string };
   tracks: TrackReadinessView[];
   sourceHash: string;
   timelineKey: string;
@@ -90,6 +99,7 @@ export function blockerGroups(readiness: ReadinessView, draft: boolean): Blocker
 }
 
 export function cellPhase(readiness: ReadinessView, draft: boolean): CellPhase {
+  if (readiness.storyIssue) return "blocked";
   const timeline = readiness.timeline;
   if (timeline) {
     const status = timeline.effectiveStatus;
@@ -138,9 +148,11 @@ export function useEpisodeReadiness(input: {
   aspect: string;
   locale: string;
   draft: boolean;
+  enabled?: boolean;
 }) {
   const { projectId, episodeId, aspect, locale, draft } = input;
   return useQuery({
+    enabled: input.enabled,
     queryKey: readinessQueryKey(projectId, episodeId, aspect, locale, draft),
     queryFn: () =>
       api<ReadinessView>(

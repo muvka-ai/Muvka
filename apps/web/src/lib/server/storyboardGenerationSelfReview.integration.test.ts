@@ -52,6 +52,10 @@ vi.mock("./llm", async (importOriginal) => {
             sceneNo: 1,
             order: 0,
             durationSec: round === 1 ? 3 : 7,
+            continuityState: {
+              version: 1,
+              storyBeatIds: comicStoryBeats(dialogueText).map((beat) => beat.id),
+            },
             trackId: null,
             shotSize: "medium",
             cameraMovement: "push_in",
@@ -111,6 +115,7 @@ vi.mock("./llm", async (importOriginal) => {
 });
 import { LlmExecutionError, buildAgentToolRegistry, runToolLoop } from "@muvka/agent";
 import { stateAccess } from "./agent";
+import { comicStoryBeats } from "./comicStoryContinuity";
 import { serverContext } from "./context";
 import { enqueueCreativeDocumentGeneration } from "./creativeDocumentTasks";
 import { collectStoryboardPlanFindings } from "./storyboardPlanFindings";

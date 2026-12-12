@@ -478,6 +478,10 @@ describe("regression: 单对象提示词统一入口与依赖闭包（2026-06-22
     expect(resolved.source).toContain("抬头观察时钟");
     expect(resolved.source).toContain("入口左侧");
     expect(resolved.source).toContain("主角进入车站");
+    expect(resolved.system).toContain("[comic-shot-handoff]");
+    expect(resolved.system).toContain("[comic-performance]");
+    expect(ids).toContain("comic_direction");
+    expect(resolved.system).not.toContain("comic-targeted-retake");
     expect(
       resolved.manifest.nodes.every((node) =>
         resolved.manifest.receipts.some((receipt) => receipt.nodeId === node.id),

@@ -70,6 +70,7 @@ vi.mock("./storage", async () => {
 
 import { recordMediaCandidate } from "./mediaCandidates";
 import { encodeTtsLineFingerprint } from "./shotDialogueTimeline";
+import { dialogueSourceHash } from "./storyboardDialogueAudio";
 import { runVideoGeneration } from "./workers";
 
 const migrationsDirectory = join(
@@ -213,6 +214,7 @@ function seed(options: SeedOptions = {}) {
       filePath: audioPath,
       state: "succeeded",
       inputFingerprint: "tts-premix:task_tts",
+      dialogueSourceHash: dialogueSourceHash({ dialogue: options.dialogue ?? [] }),
       select: true,
     });
   db.insert(videoTracks)

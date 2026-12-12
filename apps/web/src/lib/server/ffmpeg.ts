@@ -337,7 +337,11 @@ export function buildAudioGraph(input: {
   });
 
   let current = "[a0]";
-  if (input.segments.length > 1 && crossfadeMs > 0) {
+  if (input.segments.length > 1 && crossfadeMs === 0) {
+    const pads = input.segments.map((_, index) => `[a${index}]`).join("");
+    current = "[a_concat]";
+    filters.push(`${pads}concat=n=${input.segments.length}:v=0:a=1${current}`);
+  } else if (input.segments.length > 1) {
     const duration = (crossfadeMs / 1000).toFixed(3);
     for (let index = 1; index < input.segments.length; index += 1) {
       const next = `[a_crossfade_${index}]`;
@@ -521,7 +525,13 @@ export function buildCompositeFfmpegArgs(input: {
       const trim = segment && segment.hasAudio !== false ? segmentTrimSec(segment) : null;
       return { inputIndex, ...(trim ? { trim } : {}) };
     }),
-    ...(transition ? { crossfadeMs: Math.round(transition.durationSec * 1000) } : {}),
+    // 整集硬切的静音底轨决定 amix 的终点，交叉淡化会在每一刀少掉 120ms，截断末尾配音。
+    // 带时长的转场仍与画面同步淡化，含原生音频的剪辑保留其原有默认值。
+    crossfadeMs: transition
+      ? Math.round(transition.durationSec * 1000)
+      : silentInputs.length === input.segments.length
+        ? 0
+        : undefined,
     ...(stemInputs.length > 0 ? { layers } : {}),
     // 全部片段静音占位且没有 stem：整条音轨是数字静音，不归一（见 buildAudioGraph.normalize）。
     ...(stemInputs.length === 0 && input.segments.every((segment) => segment.hasAudio === false)

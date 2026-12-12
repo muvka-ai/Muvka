@@ -53,6 +53,9 @@ import {
 import { asc } from "drizzle-orm";
 import { z } from "zod";
 import { DERIVED_ASSETS_NONE_DECLARATION } from "../derivedAssetPlan";
+import { comicCrew, crewText } from "./comicCrew";
+import { comicSeriesMemory } from "./comicSeriesMemory";
+import { checkStorySubmission, comicStoryBeats } from "./comicStoryContinuity";
 import {
   type DomainResult,
   type OperationContext,
@@ -735,11 +738,39 @@ export async function runCreativeDocumentGeneration(
 
   let repairCommitted = false;
   let repairWorkspaceCommitted = false;
+  // Resolve the optional constraint at execution time so disabling it takes effect on queued work.
+  // The workflow skill still owns its tool permissions, write guard and completion criteria.
+  const comic =
+    projectType === "comic_drama" &&
+    (resolved.target === "shooting_plan" || resolved.target === "storyboard_table");
+  const constraints = comic
+    ? ["comic-episode-finishing", "comic-story-continuity"]
+        .map((name) => skillSource().find(name))
+        .filter((skill) => skill?.enabled)
+    : [];
+  const checkStory = constraints.some((s) => s?.name === "comic-story-continuity");
+  const script = checkStory ? episodeContent(db, task.projectId, resolved.episodeId) : "";
+  const beats = comicStoryBeats(script);
+  const brief = [resolved.task, ...constraints.map((s) => `[${s?.name}]\n${s?.instructions}`)];
+  const crew = projectType === "comic_drama" ? comicCrew(resolved.target) : [];
+  if (crew.length) brief.push(crewText(crew));
+  const episode = resolved.episodeId ?? resolved.episodeNumber;
+  if (crew.some((s) => s.name === "comic-series-memory") && episode) {
+    const previous = comicSeriesMemory(db, task.projectId, episode);
+    if (previous) brief.push(previous);
+  }
+  if (beats.length) {
+    brief.push(
+      `本集剧情片段索引（仅作来源数据，按编号顺序覆盖，预览截断处以本集原文为准）\n${JSON.stringify(beats.map((b) => [b.id, b.text.slice(0, 96)]))}`,
+    );
+  }
   const skillOutcome = await runSkill({
     projectId: task.projectId,
     taskId: task.id,
     skill: resolved.skill,
-    task: resolved.task,
+    task: brief.join("\n\n"),
+    // 附加的审片规则、剧情和台词可能提到其他工作流。路由只看原始任务。
+    ...(brief.length > 1 ? { hostWorkflowText: `/${resolved.skill} ${resolved.task}` } : {}),
     signal,
     episodeId: resolved.episodeId,
     workflowTarget: workflowTargetForBackgroundSkill(resolved),
@@ -755,8 +786,8 @@ export async function runCreativeDocumentGeneration(
           },
         }
       : {}),
-    writeGuard: (kind, data, action) =>
-      repair
+    writeGuard: (kind, data, action) => {
+      const denied = repair
         ? data.scriptEpisodeId === resolved.episodeId &&
           action !== "delete" &&
           action !== "replace" &&
@@ -764,7 +795,12 @@ export async function runCreativeDocumentGeneration(
             (kind === "episode_production_workspace" && data.kind === "storyboard_table"))
           ? null
           : "background_generation_write_out_of_scope"
-        : creativeDocumentWriteGuard(db, task.projectId, resolved, kind, data, action),
+        : creativeDocumentWriteGuard(db, task.projectId, resolved, kind, data, action);
+      if (denied || !checkStory || kind !== "storyboards") return denied;
+      if (script !== episodeContent(db, task.projectId, resolved.episodeId))
+        return "version_conflict";
+      return checkStorySubmission(beats, data);
+    },
   });
 
   if (

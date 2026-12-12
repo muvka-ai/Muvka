@@ -10,6 +10,7 @@ import {
   projects,
   runMigrations,
   scriptEpisodes,
+  storyboards,
   users,
   videoTrackStoryboards,
   videoTracks,
@@ -58,6 +59,22 @@ function trackCount(db: ReturnType<typeof makeDb>) {
 }
 
 describe("buildEpisodeTracks", () => {
+  it("keeps the scene order when shot numbers restart in a new scene", () => {
+    const db = makeDb();
+    const rows = shotRows("ticket", 3);
+    rows[1]!.sceneNo = 1;
+    rows[1]!.order = 1;
+    rows[2]!.sceneNo = 2;
+    writeEpisodeStoryboardRows(db, "prj_1", EP, rows, { replace: true });
+    const shots = db
+      .select({ visual: storyboards.visualPrompt })
+      .from(videoTracks)
+      .innerJoin(storyboards, eq(storyboards.id, videoTracks.storyboardId))
+      .orderBy(videoTracks.order)
+      .all();
+    expect(shots.map((s) => s.visual)).toEqual(["ticket-1", "ticket-2", "ticket-3"]);
+    db.$client.close();
+  });
   it("projects one track per storyboard the moment rows are written — no manual build", () => {
     const db = makeDb();
     writeEpisodeStoryboardRows(db, "prj_1", EP, shotRows("v1", 3), { replace: true });

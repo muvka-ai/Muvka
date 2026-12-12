@@ -30,6 +30,16 @@ const ZH_DESCRIPTIONS: Record<string, string> = {
     "电影级场面调度与蒙太奇剪辑技法：Walter Murch 切镜六优先级、视线焦点追踪、纵深三层调度与物理声桥转场。",
   "comfy-workflow-adaptation":
     "检查上传的 ComfyUI API 工作流，并说明系统应如何驱动它：输入、能力和美术风格族。",
+  "comic-episode-finishing": "让前后镜头接得上，核对人物、道具、对白时长和声画分轨。",
+  "comic-series-memory": "追踪前集结局、人物所知、未解伏笔和道具归属。",
+  "comic-shot-handoff": "用上一镜落点约束下一镜的起手动作、方向和持物状态。",
+  "comic-performance": "把情绪转换为视线、呼吸、微动作和对白停顿。",
+  "comic-dialogue-sync": "核对说话人、画外音、对白时段和可见口型线索。",
+  "comic-edit-rhythm": "按情节转折、对白时长和反应镜安排切点。",
+  "comic-shot-review": "比对已采用视频的实际样帧与分镜，定位人物、动作和道具偏差。",
+  "comic-targeted-retake": "按具体审片问题设计局部重拍，保留已采用版本。",
+  "comic-audience-review": "从首次观看的角度检查因果链、信息揭示、情绪和结尾。",
+  "comic-story-continuity": "把剧本事件依次分配到镜头，检查情节遗漏、动作重复和台词顺序。",
   "comic-motion-directing":
     "动态漫与漫剧分格演出技法：「主静辅动」防崩坏张力法则、漫画修辞物理化转写、局部切格连击与拍二顿挫节奏。",
   "continuity-audit-checklist":
@@ -156,6 +166,18 @@ const JA_DESCRIPTIONS: Record<string, string> = {
     "映画的ステージング＆モンタージュ技法：Walter Murch 編集6原則、視線誘導、奥行き3層配置、物理サウンドブリッジ。",
   "comfy-workflow-adaptation":
     "アップロードされた ComfyUI API ワークフローを検査し、入力、機能、美術スタイル系統を含めて駆動方法を説明します。",
+  "comic-series-memory": "前話で知ったこと、所持品、伏線を出典付きで引き継ぎます。",
+  "comic-shot-handoff": "前カットの終了姿勢、視線、持ち手から次の動作を組み立てます。",
+  "comic-performance": "感情を視線、呼吸、しぐさ、セリフの間で演出します。",
+  "comic-dialogue-sync": "話者と音声区間、画面外の声、見える口元の手がかりを確認します。",
+  "comic-edit-rhythm": "物語の転換点、セリフ尺、リアクションに沿って編集点を決めます。",
+  "comic-shot-review": "採用した映像のサンプルと絵コンテを照合し、見える不一致を示します。",
+  "comic-targeted-retake": "指摘を基に該当カットだけの修正案を作り、採用済み映像を残します。",
+  "comic-audience-review": "初見で理解できる因果関係、情報の開示、感情の流れと結末を確認します。",
+  "comic-story-continuity":
+    "脚本の出来事とカットを対応させ、抜け、動作の重複、セリフの順序を確認します。",
+  "comic-episode-finishing":
+    "カット間の人物や小道具の連続性、セリフの長さ、音声と映像の分離を確認します。",
   "comic-motion-directing":
     "モーションコミック＆アニメ演出技法：決めポーズ＋微細モーション、漫画表現の撮影可能化、コマ割り連打。",
   "continuity-audit-checklist":
@@ -375,6 +397,32 @@ const SKILL_TITLES: Record<string, Record<Locale, string>> = {
     en: "ComfyUI Workflow Adapter",
     zh: "ComfyUI 工作流适配",
     ja: "ComfyUI ワークフロー適応",
+  },
+  "comic-series-memory": { en: "Episode memory", zh: "跨集剧情记忆", ja: "前話の記憶" },
+  "comic-shot-handoff": { en: "Shot handoff", zh: "镜头动作交接", ja: "カットのつなぎ" },
+  "comic-performance": { en: "Character performance", zh: "角色表演导演", ja: "キャラクター演技" },
+  "comic-dialogue-sync": {
+    en: "Dialogue and lip cues",
+    zh: "对白与口型质检",
+    ja: "セリフと口元の確認",
+  },
+  "comic-edit-rhythm": { en: "Edit rhythm", zh: "剪辑节奏指导", ja: "編集リズム" },
+  "comic-shot-review": { en: "Shot inspection", zh: "AI 逐镜审片", ja: "AI カット点検" },
+  "comic-targeted-retake": {
+    en: "Targeted retake",
+    zh: "问题镜头返工",
+    ja: "問題カットの撮り直し",
+  },
+  "comic-audience-review": { en: "Audience review", zh: "整集观众评审", ja: "視聴者レビュー" },
+  "comic-story-continuity": {
+    en: "Story continuity",
+    zh: "剧情接续检查",
+    ja: "物語の連続性チェック",
+  },
+  "comic-episode-finishing": {
+    en: "Comic episode finishing",
+    zh: "漫剧成片检查",
+    ja: "マンガ動画の仕上げ確認",
   },
   "comic-motion-directing": {
     en: "Motion-Comic & Anime Directing",

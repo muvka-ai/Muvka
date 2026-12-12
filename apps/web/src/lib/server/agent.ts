@@ -3621,6 +3621,7 @@ export async function runBackgroundAgentSkill(input: {
   taskId: string;
   skill: string;
   task: string;
+  hostWorkflowText?: string;
   signal: AbortSignal;
   episodeId?: string;
   workflowTarget?: { kind: string; id?: string };
@@ -3658,6 +3659,7 @@ export async function runBackgroundAgentSkill(input: {
   return session.send(`/${input.skill} ${input.task}`, {
     signal: input.signal,
     hostRoutedSkill: true,
+    hostWorkflowText: input.hostWorkflowText,
     ...(input.storyboardRepair ? { hostWorkflowText: "生成并保存分镜表。" } : {}),
     ...(input.generationStage
       ? { hostWorkflowText: "生成并保存故事骨架。", surface: "script" as const }

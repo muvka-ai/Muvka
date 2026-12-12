@@ -78,6 +78,11 @@ const PopulatedShotContinuityStateSchema = z
       }),
     /** 上一镜的分镜 ID；非 null 时必须与同场次的序列前镜头一致，否则报 `predecessor_mismatch`。 */
     predecessorStoryboardId: z.string().trim().min(1).max(200).nullable().default(null),
+    /** 本镜头承接的剧本片段，按叙事顺序排列。旧分镜、非漫剧和手动录入可省略。 */
+    storyBeatIds: z
+      .array(z.string().regex(/^\d+-[a-f0-9]{8}$/))
+      .min(1)
+      .optional(),
     /** 明确允许偏离前镜头的变更及原因，最多 64 条。 */
     allowedChanges: z.array(ShotContinuityAllowedChangeSchema).max(64).default([]),
   })

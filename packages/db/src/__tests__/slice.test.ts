@@ -76,8 +76,12 @@ describe("项目切片库", () => {
   });
 
   it("按更早迁移序号构建的切片经 runMigrations 升级到当前结构，数据保留", () => {
-    const head = readSchemaJournalHead();
-    const older = truncatedMigrations(head.idx - 1);
+    // 固定在建队列表之前，后续追加迁移不会改变待升级的旧库结构。
+    const queueMigration = journalEntries(migrationsFolder).find(
+      (entry) => entry.tag === "0019_capability_upgrade_wave",
+    );
+    if (!queueMigration) throw new Error("Missing queue table migration");
+    const older = truncatedMigrations(queueMigration.idx - 1);
     const stale = createDb(":memory:");
     runMigrations(stale, older);
     stale.$client.pragma("foreign_keys = OFF");

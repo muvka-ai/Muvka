@@ -41,7 +41,7 @@ import {
   now,
   policyAllowsCandidateAdoption,
 } from "@muvka/shared";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { readAutomationPolicy } from "./automationPolicyStore";
 import {
   CONTINUITY_QUALITY_EVIDENCE_VERSION,
@@ -1285,6 +1285,27 @@ export function ensureMediaCandidatesBackfilled(db: MuvkaDb): void {
       });
     }
   }
+}
+
+/** 仅给仍在使用的旧录音补上原台词指纹，保留已有来源和未采用的候选。 */
+export function backfillSelectedDialogueHash(
+  db: MuvkaDb | DbTransaction,
+  input: { projectId: string; storyboardId: string; filePath: string; hash: string },
+) {
+  db.update(mediaCandidates)
+    .set({ dialogueSourceHash: input.hash })
+    .where(
+      and(
+        eq(mediaCandidates.projectId, input.projectId),
+        eq(mediaCandidates.targetKind, "storyboard"),
+        eq(mediaCandidates.targetId, input.storyboardId),
+        eq(mediaCandidates.mediaKind, "audio"),
+        eq(mediaCandidates.selected, true),
+        eq(mediaCandidates.filePath, input.filePath),
+        isNull(mediaCandidates.dialogueSourceHash),
+      ),
+    )
+    .run();
 }
 
 /**

@@ -360,7 +360,9 @@ describe("creative document task contract", () => {
       db,
       result.task,
       new AbortController().signal,
-      async ({ writeGuard }) => {
+      async ({ writeGuard, task }) => {
+        expect(task).not.toContain("[comic-episode-finishing]");
+        expect(task).not.toContain("[comic-story-continuity]");
         expect(writeGuard("script_workspace", { kind: "skeleton" })).toBe(
           "background_generation_write_out_of_scope",
         );
@@ -411,11 +413,21 @@ describe("creative document task contract", () => {
         db,
         result.task,
         new AbortController().signal,
-        async ({ writeGuard }) => {
+        async ({ writeGuard, task, skill, hostWorkflowText }) => {
+          const storyBeatIds = task.match(/\d+-[a-f0-9]{8}/g);
+          expect(storyBeatIds).toHaveLength(1);
+          expect(hostWorkflowText).toMatch(`/${skill} `);
+          expect(hostWorkflowText).not.toContain(storyBeatIds![0]);
+          expect(hostWorkflowText).not.toContain("[comic-story-continuity]");
           expect(
             writeGuard("storyboards", {
               scriptEpisodeId: "sep_1",
-              rows: [{ visualPrompt: "shot" }],
+              rows: [
+                {
+                  visualPrompt: "shot",
+                  videoDesc: { continuityState: { version: 1, storyBeatIds } },
+                },
+              ],
             }),
           ).toBeNull();
           db.insert(storyboards)
@@ -834,6 +846,19 @@ describe("background creative workflow targets", () => {
       new AbortController().signal,
       async (input) => {
         workflowTarget = input.workflowTarget;
+        expect(input.task).toContain("[comic-episode-finishing]");
+        expect(input.task).toContain("[comic-story-continuity]");
+        for (const name of [
+          "comic-series-memory",
+          "comic-performance",
+          "comic-shot-handoff",
+          "comic-dialogue-sync",
+          "comic-edit-rhythm",
+        ]) {
+          expect(input.task).toContain(`[${name}]`);
+        }
+        expect(input.task).not.toContain("[comic-shot-review]");
+        expect(input.task).toContain("持物手");
         db.insert(episodeProductionWorkspaces)
           .values({
             id: "epw_plan",
@@ -876,6 +901,46 @@ describe("分镜任务按目标集时长约束镜头数（F-080）", () => {
       })
       .run();
   }
+
+  it("exposes script IDs to the storyboard skill and rejects an omitted source before persistence", async () => {
+    const db = makeDb();
+    makeStoryboardFixture(db, 30);
+    db.update(scriptEpisodes)
+      .set({ content: "递票。过闸。上车。" })
+      .where(eq(scriptEpisodes.id, "sep_1"))
+      .run();
+    const { task } = enqueueCreativeDocumentGeneration(db, new TaskCenter(db), "prj_1", {
+      target: "storyboard_table",
+      episodeId: "sep_1",
+    });
+    const stop = new Error("guard tested");
+    await expect(
+      runCreativeDocumentGeneration(db, task, new AbortController().signal, async (input) => {
+        expect(input.task).toContain("[comic-story-continuity]");
+        const ids = input.task.match(/\d+-[a-f0-9]{8}/g);
+        expect(ids).toHaveLength(3);
+        const write = (order: number[]) =>
+          input.writeGuard("storyboards", {
+            scriptEpisodeId: "sep_1",
+            rows: order.map((n, i) => ({
+              sceneNo: 1,
+              order: i,
+              visualPrompt: "镜头",
+              videoDesc: { continuityState: { version: 1, storyBeatIds: [ids![n]] } },
+            })),
+          });
+        expect(write([0, 2])).toContain("story_missing_beat");
+        expect(write([0, 1, 2])).toBeNull();
+        db.update(scriptEpisodes)
+          .set({ content: "改了" })
+          .where(eq(scriptEpisodes.id, "sep_1"))
+          .run();
+        expect(write([0, 1, 2])).toBe("version_conflict");
+        throw stop;
+      }),
+    ).rejects.toBe(stop);
+    db.$client.close();
+  });
 
   it("30 秒集的任务文本含目标时长与最大镜头数，不碰 system prompt", () => {
     const db = makeDb();
@@ -928,7 +993,9 @@ describe("分镜任务按目标集时长约束镜头数（F-080）", () => {
         db,
         result.task,
         new AbortController().signal,
-        async () => {
+        async ({ task }) => {
+          expect(task).toContain("[comic-episode-finishing]");
+          expect(task).toContain("[comic-story-continuity]");
           for (let i = 0; i < shots; i += 1) {
             db.insert(storyboards)
               .values({

@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { type DbTransaction, type MuvkaDb, mediaCandidates } from "@muvka/db";
 import { storyboardDialogueLines } from "@muvka/shared";
-import { and, eq, inArray, isNull } from "drizzle-orm";
-import { backfillSelectedCandidate } from "./mediaCandidates";
+import { and, eq, inArray } from "drizzle-orm";
+import { backfillSelectedCandidate, backfillSelectedDialogueHash } from "./mediaCandidates";
 import { dialogueTaskIdOfMix, loadShotDialogueLines } from "./shotDialogueTimeline";
 
 interface DialogueRow {
@@ -98,18 +98,10 @@ export function rememberLegacyDialogueSource(
   });
   // 不能把已有逐句记录证实过期的旧配音重新标成匹配当前台词。
   if (staleDialogueAudioIds(db, projectId, [row]).has(row.id)) return;
-  db.update(mediaCandidates)
-    .set({ dialogueSourceHash: original })
-    .where(
-      and(
-        eq(mediaCandidates.projectId, projectId),
-        eq(mediaCandidates.targetKind, "storyboard"),
-        eq(mediaCandidates.targetId, row.id),
-        eq(mediaCandidates.mediaKind, "audio"),
-        eq(mediaCandidates.selected, true),
-        eq(mediaCandidates.filePath, row.audioPath),
-        isNull(mediaCandidates.dialogueSourceHash),
-      ),
-    )
-    .run();
+  backfillSelectedDialogueHash(db, {
+    projectId,
+    storyboardId: row.id,
+    filePath: row.audioPath,
+    hash: original,
+  });
 }

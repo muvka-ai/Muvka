@@ -347,6 +347,8 @@ describe("交付重构集成：D-092、D-093、D-094、D-098", () => {
     expect(html).toContain('data-testid="delivery-profile-delivery-portrait-hd"');
     expect(html).toContain("Native generation (default)");
     expect(html).toContain("Safe area: 8% / 10%");
-    expect(html).not.toContain("No deliverable clips yet");
+    // 没有片段时引导和已有输出规格并列，旧项目仍可查看安全区。
+    expect(html).toContain('data-testid="delivery-empty-guide"');
+    expect(html).toContain('data-has-profiles="true"');
   });
 });

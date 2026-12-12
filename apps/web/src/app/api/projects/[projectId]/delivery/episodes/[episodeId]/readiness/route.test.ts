@@ -95,12 +95,13 @@ describe("GET delivery/episodes/[episodeId]/readiness", () => {
     succeedTimeline(db, timelineId);
     const bare = (await (await get("aspect=9:16&locale=zh-CN")).json()).timeline;
     expect(bare).toMatchObject({
-      outputPath: "storage/final/out.mp4",
+      outputPath: null,
       srtPath: null,
       creditsPath: null,
       errorCode: null,
     });
     mkdirSync(join(dataRoot, "storage", "final"), { recursive: true });
+    writeFileSync(join(dataRoot, "storage", "final", "out.mp4"), "video");
     writeFileSync(join(dataRoot, "storage", "final", "out.srt"), "1");
     writeFileSync(join(dataRoot, "storage", "final", "out.sound-credits.txt"), "c");
     const full = (await (await get("aspect=9:16&locale=zh-CN")).json()).timeline;

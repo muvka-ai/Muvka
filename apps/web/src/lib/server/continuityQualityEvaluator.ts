@@ -20,6 +20,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LlmCallInput, LlmResponse } from "@muvka/agent";
+import { materializeForProvider } from "@muvka/db";
 import { type AssetFeatureCard, type AssetVisualSpec, AssetVisualSpecSchema } from "@muvka/shared";
 import { z } from "zod";
 import { type FfmpegCommandRunner, runFfmpeg } from "./ffmpeg";
@@ -319,7 +320,7 @@ async function extractThreeFrames(input: {
     Math.max(0, Math.round(input.durationSec * 1000) - 50),
   ];
   const frames = timestampsMs.map((timestampMs, index) => ({
-    imagePath: join(directory, `frame-${index}.png`),
+    imagePath: join(directory, `frame-${index}.jpg`),
     timestampMs,
   }));
   let calls = 0;
@@ -335,6 +336,10 @@ async function extractThreeFrames(input: {
           input.sourcePath,
           "-frames:v",
           "1",
+          "-vf",
+          "scale=640:640:force_original_aspect_ratio=decrease",
+          "-q:v",
+          "4",
           frame.imagePath,
         ],
         { runCommand: input.runCommand },
@@ -490,11 +495,14 @@ export async function evaluateContinuityQuality(
   let ffmpegCalls = 0;
   let frames: Array<{ imagePath: string; timestampMs: number | null }>;
   try {
+    const path = input.mediaPath.startsWith("storage/")
+      ? materializeForProvider(input.mediaPath)
+      : input.mediaPath;
     if (input.mediaKind === "image") {
-      frames = [{ imagePath: input.mediaPath, timestampMs: null }];
+      frames = [{ imagePath: path, timestampMs: null }];
     } else if (dependencies.extractVideoFrames) {
       const extracted = await dependencies.extractVideoFrames({
-        sourcePath: input.mediaPath,
+        sourcePath: path,
         durationSec: input.durationSec ?? 0,
       });
       ffmpegCalls = Math.min(extracted.length, 3);
@@ -502,7 +510,7 @@ export async function evaluateContinuityQuality(
       frames = extracted.map((frame) => ({ ...frame }));
     } else {
       const extracted = await extractThreeFrames({
-        sourcePath: input.mediaPath,
+        sourcePath: path,
         durationSec: input.durationSec ?? 0,
         runCommand: dependencies.runCommand,
       });

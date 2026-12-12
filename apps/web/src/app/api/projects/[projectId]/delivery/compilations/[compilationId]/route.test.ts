@@ -89,7 +89,10 @@ describe("delivery/compilations/[compilationId]", () => {
       "storage/final/series/s.mp4",
     );
     if (!done.ok) throw new Error(done.message);
+    const missing = await (await GET(new Request("http://x"), ctx("p", compilationId))).json();
+    expect(missing.compilation.outputPath).toBeNull();
     mkdirSync(join(dataRoot, "storage", "final", "series"), { recursive: true });
+    writeFileSync(join(dataRoot, "storage", "final", "series", "s.mp4"), "video");
     writeFileSync(join(dataRoot, "storage", "final", "series", "s.srt"), "1");
     const expected = {
       outputPath: "storage/final/series/s.mp4",

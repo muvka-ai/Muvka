@@ -12,13 +12,14 @@
  * 打开时另取 `/deletion-preview` 拿各媒体类型的条数与字节数。
  *
  * 状态集合：列表加载中没有骨架，先渲染空网格；读失败给一条可重试的错误条（与「没有项目」分开），
- * 搜索无命中再给另一句提示；`me` 读失败在侧栏与主区各给一条重试提示；未登录跳 `/login`。
+ * 搜索无命中再给另一句提示和「清空」动作；`me` 读失败在侧栏与主区各给一条重试提示；未登录跳 `/login`。
  *
- * 响应式：窄屏（< 768px）侧栏收进 `SidebarDrawer`，主区给固定页头让出 `pt-11`。侧栏 + 主区是 flex 行（`h-screen overflow-hidden`），只有主区滚动，尺寸按视口高度算
- * （原因见 `AppSidebar` 上方的注释）。项目卡 `grid-cols-1 sm:grid-cols-2`，创建表单的字段网格在
- * `md` 以上分 4 列。
+ * 浏览：筛选同时匹配项目名、简介、题材与场景类型（都是已有数据），列表按最近更新排序；卡片只展示
+ * 项目行里真实存在的规格与 `updatedAt`，不推测集数进度或完成度。`/` 在非输入控件上聚焦筛选框。
  *
- * 动画：无自研 keyframes，只有 hover 与边框过渡。
+ * 响应式：宽屏侧栏提供搜索；收为图标列或抽屉时，筛选框移到可滚动的工作区。
+ * 项目卡按内容宽度排版：卡片主体先给类型、名字与简介，再给规格，页脚放最近活动与继续入口；
+ * 窄屏把页脚折成两行，继续入口与图标操作保持够大的触控热区。创建表单的场景选择在窄屏回到字段上方。
  *
  * 不变量：
  *   1. 删除预览绑定对话框的打开次序（`previewRequestRef`）：迟到的响应不得填进另一个项目的对话框；
@@ -26,14 +27,15 @@
  *      按钮的 `aria-label` 与 `stopPropagation` 写法、场景列表的三个派生数组必须保留。
  */
 
+import "@/components/projects/projectLibrary.css";
 import { StateChip } from "@/components/StateChip";
 import { ProjectArchiveExportDialog } from "@/components/projects/ProjectArchiveExportDialog";
-import { AccountDock } from "@/components/shell/AccountDock";
+import { AccountDock, AccountSettingsHost } from "@/components/shell/AccountDock";
 import { AppSidebar } from "@/components/shell/AppSidebar";
-import { CollapsibleSearch } from "@/components/shell/CollapsibleSearch";
 import { PageToolbar } from "@/components/shell/PageToolbar";
 import { SidebarDrawer } from "@/components/shell/SidebarDrawer";
-import { useIsDrawerViewport } from "@/components/shell/sidebarCollapse";
+import { StudioMark } from "@/components/shell/StudioMark";
+import { useIsDrawerViewport, useSidebarCollapse } from "@/components/shell/sidebarCollapse";
 import { useModalDialog } from "@/components/useModalDialog";
 import { EmptyState } from "@/components/workflow/EmptyState";
 import { api } from "@/lib/api";
@@ -45,6 +47,7 @@ import {
   invalidateProjectSummaries,
   parseProjectListIntent,
   projectSummariesQueryOptions,
+  projectTypeDisplayName,
 } from "@/lib/client/projects";
 import { useFeedbackStore } from "@/lib/feedback/feedbackStore";
 import { interpolateMessage } from "@/lib/i18n/interpolate";
@@ -68,7 +71,23 @@ import {
   normalizeResolution,
 } from "@muvka/shared/projectOptions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, Home, LogOut, Plus, RotateCcw, Trash2, Upload, X } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  Copy,
+  Download,
+  Film,
+  Home,
+  Library,
+  LogOut,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -163,7 +182,7 @@ function getProjectCreateDefaults(projectType: string): ProjectCreateDefaults {
  * 服务端回报的释放空间，用于成功提示，null 表示还没有结果可显示。
  */
 function ProjectsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
@@ -228,10 +247,30 @@ function ProjectsPage() {
     if (parsed.query) setSearchQuery(parsed.query);
   }, []);
 
-  // `?search=1` / `?q=…` 的含义是「把焦点放到搜索框」。
+  // 浏览快捷键：焦点不在输入控件、也没有对话框时，按 `/` 直接把焦点送进筛选框。
+  // 不吞 Tab、不改既有快捷键；对话框打开时让位，避免在确认流程里把焦点抢到背景。
   useEffect(() => {
-    if (intent.mode === "search") searchInputRef.current?.focus();
-  }, [intent]);
+    function focusProjectSearch(event: KeyboardEvent) {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (deleteProject || duplicateProject || exportProject) return;
+      // 设置弹窗等独立浮层打开时同样让位：搜索框在它们下面，抢焦点会打断当前流程。
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const target = event.target as HTMLElement | null;
+      const tagName = target?.tagName;
+      if (
+        tagName === "INPUT" ||
+        tagName === "TEXTAREA" ||
+        tagName === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    }
+    window.addEventListener("keydown", focusProjectSearch);
+    return () => window.removeEventListener("keydown", focusProjectSearch);
+  }, [deleteProject, duplicateProject, exportProject]);
 
   // D-007/D-016：`/api/projects` 只保留这一份缓存，与首页书架共用。
   const projects = useQuery({
@@ -259,6 +298,18 @@ function ProjectsPage() {
     () => (scenarios.data?.scenarios ?? []).filter((s) => !s.published && s.available),
     [scenarios.data?.scenarios],
   );
+
+  /**
+   * 场景 id → 本地化显示名。卡片上的类型标签与筛选读同一份投影，自定义 / 管理端覆盖的场景名
+   * 才能在搜索里命中；列表里查不到的类型仍由注册表兜底。
+   */
+  const projectTypeLabels = useMemo(() => {
+    const labels = new Map<string, string>();
+    for (const scenario of scenarios.data?.scenarios ?? []) {
+      labels.set(scenario.id, scenarioDisplayName(summaryDisplay(scenario), t));
+    }
+    return labels;
+  }, [scenarios.data?.scenarios, t]);
 
   // 列表加载或变化时保持选中项有效：选中项不在可创建集合里时落回 comic_drama；没有 comic_drama
   // 就用第一个可创建场景；一个都没有时不动选中项，创建按钮保持禁用（D12）。
@@ -292,17 +343,21 @@ function ProjectsPage() {
   const briefRequired = selectedScenario ? scenarioSourceKind(selectedScenario) === "brief" : false;
 
   /**
-   * `?q=` 意图对已加载列表做展示过滤。
+   * 筛选 + 排序后的展示列表。
    *
-   * 只是共享 `/api/projects` 读模型之上的过滤，不会另开一份查询；清空输入框就恢复完整列表。
-   * 只按项目名匹配（转小写后包含），不搜题材或简介。
+   * 筛选只是共享 `/api/projects` 读模型之上的展示过滤，不会另开一份查询：`query` 同时匹配项目名、
+   * 简介、题材与场景类型，清空输入框就恢复完整列表。排序固定为「最近更新优先」，同时间戳按名字，
+   * 让刚动过的项目先出现；没有 `updatedAt` 的旧行排到最后，不猜任何进度。
    */
   const visibleProjects = useMemo(() => {
     const rows = projects.data?.projects ?? [];
-    const needle = searchQuery.trim().toLowerCase();
-    if (!needle) return rows;
-    return rows.filter((project) => project.name.toLowerCase().includes(needle));
-  }, [projects.data?.projects, searchQuery]);
+    const matched = searchQuery.trim()
+      ? rows.filter((project) =>
+          matchesProjectQuery(project, searchQuery, t, projectTypeLabels.get(project.projectType)),
+        )
+      : rows;
+    return sortProjectsByRecency(matched);
+  }, [projects.data?.projects, searchQuery, t, projectTypeLabels]);
 
   /** 项目场景的落地阶段；场景列表里查不到（已删除或自定义类型）时回落到 `novel`。 */
   const entryStageFor = (type: string): string =>
@@ -565,16 +620,63 @@ function ProjectsPage() {
 
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const deleteModalRef = useModalDialog(Boolean(deleteProject), closeDeleteDialog, deleteCancelRef);
+  const cloneCancelRef = useRef<HTMLButtonElement>(null);
+  const cloneDialogRef = useModalDialog(
+    Boolean(duplicateProject),
+    () => setDuplicateProject(null),
+    cloneCancelRef,
+  );
   const drawerMode = useIsDrawerViewport();
+  const { collapsed } = useSidebarCollapse();
+  const compactSearch = drawerMode || collapsed;
   const deleteModalTitleId = useId();
   const deleteModalDescriptionId = useId();
 
+  useEffect(() => {
+    if (intent.mode === "search") searchInputRef.current?.focus();
+  }, [intent]);
+
+  /** 清空筛选词并把焦点留在筛选框里，让列表直接恢复；空态里的「清空」也走这里。 */
+  function clearSearch() {
+    setSearchQuery("");
+    searchInputRef.current?.focus();
+  }
+
+  // 同一筛选框：宽屏在侧栏；收窄时移入工作区，抽屉关闭时也能消费搜索意图。
+  const filter = (
+    <div className="library-search">
+      <Search size={16} aria-hidden="true" />
+      <input
+        ref={searchInputRef}
+        className="input"
+        type="search"
+        value={searchQuery}
+        onChange={(event) => setSearchQuery(event.target.value)}
+        placeholder={t.projectsSearchPlaceholder}
+        aria-label={t.projectsSearchPlaceholder}
+        aria-keyshortcuts="/"
+        data-testid="projects-search"
+      />
+      {searchQuery.length > 0 && (
+        <button
+          type="button"
+          className="library-search-clear"
+          onClick={clearSearch}
+          aria-label={t.clear}
+          title={t.clear}
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="studio-library flex h-screen overflow-hidden">
       {/* 这里用视口高度而不是容器高度：本外壳是 flex 行（与 /p/[projectId]/layout.tsx 同构），
           而容器高度配的是 `w-full shrink-0`——在 flex 行里会让侧栏吃掉整个视口、把 <main> 挤出屏幕。
           容器高度只适用于网格拥有的侧栏，例如首页的 .creation-rail。 */}
-      <SidebarDrawer>
+      <SidebarDrawer resetKey={showCreate ? "create" : "browse"}>
         <AppSidebar
           collapsible={!drawerMode}
           ariaLabel={t.appName}
@@ -585,7 +687,7 @@ function ProjectsPage() {
               title={t.appName}
               aria-label={t.appName}
             >
-              <Home size={16} aria-hidden="true" />
+              <StudioMark />
               <span className="font-display" data-rail-collapsible>
                 {t.appName}
               </span>
@@ -603,30 +705,17 @@ function ProjectsPage() {
               <span data-rail-collapsible>{t.newProject}</span>
             </button>
           }
-          search={
-            <CollapsibleSearch label={t.projectsSearchPlaceholder}>
-              <div className="space-y-2">
-                {/* D-008/F-010：搜索框放在侧栏的 `search` 槽里，它就是首页书架 `search` 意图的聚焦目标。 */}
-                <input
-                  ref={searchInputRef}
-                  className="input min-h-9 w-full text-13"
-                  type="search"
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder={t.projectsSearchPlaceholder}
-                  aria-label={t.projectsSearchPlaceholder}
-                  data-testid="projects-search"
-                />
-                <Link href="/" className="btn-ghost min-h-9 w-full justify-start px-2 text-13">
-                  {t.creationHomeBackToCreate}
-                </Link>
-              </div>
-            </CollapsibleSearch>
-          }
+          search={!compactSearch ? filter : undefined}
           navigation={
-            <p className="px-2 text-12 text-fg-subtle" data-rail-collapsible>
-              {t.projects}
-            </p>
+            <Link
+              href="/"
+              className="sidebar-item btn-ghost flex items-center gap-2"
+              title={t.creationHomeBackToCreate}
+              aria-label={t.creationHomeBackToCreate}
+            >
+              <Home size={16} aria-hidden="true" />
+              <span data-rail-collapsible>{t.creationHomeBackToCreate}</span>
+            </Link>
           }
           status={
             me.isError ? (
@@ -638,34 +727,44 @@ function ProjectsPage() {
           account={<AccountDock />}
         />
       </SidebarDrawer>
+      <AccountSettingsHost />
       <main className={`flex min-w-0 flex-1 flex-col overflow-hidden ${drawerMode ? "pt-11" : ""}`}>
         <PageToolbar
-          title={t.projects}
+          className="library-toolbar"
+          title={t.projectLibrary}
           actions={
             <>
               {/* D-001：项目列表不再是应用入口，创建首页在 `/`，本页必须仍能从那里到达。 */}
               {/* F-103：窄屏下三个文字按钮加标题超出 390px 视口，返回入口收成图标，右侧留满 16px 边距。 */}
               <Link
                 href="/"
-                className="btn-ghost max-sm:px-2"
+                className="btn-ghost library-tool"
                 aria-label={t.creationHomeBackToCreate}
                 title={t.creationHomeBackToCreate}
               >
-                <Home size={15} aria-hidden="true" className="sm:hidden" />
+                <Home size={15} aria-hidden="true" />
                 <span className="hidden sm:inline">{t.creationHomeBackToCreate}</span>
               </Link>
-              <button type="button" className="btn-ghost" onClick={logout} disabled={loggingOut}>
-                {t.logout}
+              <button
+                type="button"
+                className="btn-ghost library-tool"
+                aria-label={t.logout}
+                title={t.logout}
+                onClick={logout}
+                disabled={loggingOut}
+              >
+                <LogOut size={15} aria-hidden="true" />
+                <span className="hidden lg:inline">{t.logout}</span>
               </button>
               <button
                 type="button"
-                className="btn-ghost max-sm:px-2"
+                className="btn-ghost library-tool"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
                 aria-label={t.projectImport}
                 title={t.projectImport}
               >
-                <Upload size={15} aria-hidden="true" className="sm:hidden" />
+                <Upload size={15} aria-hidden="true" />
                 <span className="hidden sm:inline">{t.projectImport}</span>
               </button>
               {/* D-008：空态时入口在侧栏与空态卡片 CTA，页头这一个隐藏，避免三处并列。 */}
@@ -678,15 +777,16 @@ function ProjectsPage() {
                   title={t.newProject}
                 >
                   {/* F-093：390px 下页头已有两个文字按钮，新建项目收成图标，不再被截断。 */}
-                  <Plus size={15} aria-hidden="true" className="sm:hidden" />
+                  <Plus size={15} aria-hidden="true" />
                   <span className="hidden sm:inline">{t.newProject}</span>
                 </button>
               )}
             </>
           }
         />
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-8">
-          <div className="mx-auto max-w-4xl space-y-6">
+        <div className="library-scroll min-h-0 flex-1 overflow-y-auto">
+          <div className="library-workspace">
+            {compactSearch && filter}
             {uploading && (
               <div className="flex items-center justify-between rounded-lg border border-accent/40 bg-accent-soft p-3 text-13 text-fg">
                 <div className="flex items-center gap-2">
@@ -715,233 +815,273 @@ function ProjectsPage() {
             )}
 
             {showCreate && (
-              <div className="panel space-y-3 p-4">
-                <div className="space-y-1">
-                  <span className="text-12 font-medium text-fg-muted">{t.scenarioLabel}</span>
-                  <div className="grid grid-cols-3 gap-2">
-                    {publishedScenarios.map((scenario) => {
-                      const selected = projectType === scenario.id;
-                      const display = summaryDisplay(scenario);
-                      return (
-                        <button
-                          type="button"
-                          key={scenario.id}
-                          disabled={!scenario.available}
-                          onClick={() => setProjectType(scenario.id)}
-                          className={`rounded-xl border p-2 text-left text-12 disabled:cursor-not-allowed disabled:opacity-50 ${
-                            selected
-                              ? "border-accent bg-accent-soft text-fg-heading"
-                              : "border-line text-fg hover:border-accent"
-                          }`}
-                        >
-                          <span className="block font-medium">
-                            {scenarioDisplayName(display, t as Record<string, string>)}
-                          </span>
-                          <span className="mt-0.5 block text-11 text-fg-subtle">
-                            {scenario.available
-                              ? scenarioDisplayDescription(display, t as Record<string, string>)
-                              : t.comingSoon}
-                          </span>
-                        </button>
-                      );
-                    })}
-                    {scenarios.data && selectable.length === 0 && (
-                      <p className="col-span-3 text-12 text-fg-subtle">{t.noScenarioAvailable}</p>
-                    )}
-                  </div>
-                  {templateScenarios.length > 0 && (
-                    <div className="space-y-1 pt-2">
-                      <span className="text-12 text-fg-subtle">
-                        {(t as Record<string, string | undefined>).scenarioTemplates ??
-                          t.scenarioTemplates}
-                      </span>
-                      <div className="grid grid-cols-3 gap-2">
-                        {templateScenarios.map((scenario) => {
-                          const display = summaryDisplay(scenario);
-                          return (
-                            <button
-                              type="button"
-                              key={scenario.id}
-                              disabled
-                              className="rounded-xl border border-line p-2 text-left text-12 opacity-60"
-                            >
-                              <span className="block font-medium text-fg">
-                                {scenarioDisplayName(display, t as Record<string, string>)}
-                              </span>
-                              <span className="mt-0.5 block text-11 text-fg-subtle">
-                                {(t as Record<string, string | undefined>).scenarioTemplateLocked ??
-                                  t.scenarioTemplateLocked}{" "}
-                                ·{" "}
-                                {templateGraphSizeLabel(
-                                  scenario.objectGraph.objects.length,
-                                  scenario.stageGraph.nodes.length,
-                                  t,
-                                )}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-                <Field label={t.projectName}>
-                  <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
-                </Field>
-                <Field label={briefRequired ? `${t.projectIntro} *` : t.projectIntro}>
-                  <textarea
-                    className="input min-h-24 resize-y"
-                    value={intro}
-                    onChange={(e) => setIntro(e.target.value)}
-                  />
-                </Field>
-                {briefRequired && (
-                  <p className="-mt-2 text-12 text-fg-subtle">{t.projectBriefRequired}</p>
-                )}
-                <div className="flex gap-3">
-                  <Field label={t.genre}>
-                    <select
-                      className="input"
-                      value={genre}
-                      onChange={(e) => setGenre(e.target.value as typeof genre)}
-                    >
-                      {PROJECT_GENRE_OPTIONS.map((option) => (
-                        <option key={option} value={option}>
-                          {t[`genre_${option}` as keyof typeof t]}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label={t.artStyle}>
-                    <select
-                      className="input"
-                      value={artStyle}
-                      onChange={(e) => setArtStyle(e.target.value as typeof artStyle)}
-                    >
-                      {PROJECT_ART_STYLE_OPTIONS.map((option) => (
-                        <option key={option} value={option}>
-                          {t[`artStyle_${option}` as keyof typeof t]}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                  <Field
-                    label={projectType === "game_promo" ? t.promoPlanClipCount : t.episodeCount}
-                  >
-                    <input
-                      className="input"
-                      type="number"
-                      min={1}
-                      value={episodeCount}
-                      onChange={(e) => setEpisodeCount(Number(e.target.value))}
-                    />
-                  </Field>
-                  <Field
-                    label={
-                      projectType === "game_promo"
-                        ? t.promoDefaultClipDuration
-                        : t.episodeDurationSec
-                    }
-                  >
-                    <input
-                      className="input"
-                      type="number"
-                      min={1}
-                      value={episodeDurationSec}
-                      onChange={(e) => setEpisodeDurationSec(Number(e.target.value))}
-                    />
-                  </Field>
-                  <Field label={t.videoRatio}>
-                    <select
-                      className="input"
-                      value={videoRatio}
-                      onChange={(e) => setVideoRatio(e.target.value)}
-                    >
-                      {VIDEO_RATIO_OPTIONS.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label={t.resolution}>
-                    <select
-                      className="input"
-                      value={normalizeResolution(imageQuality)}
-                      onChange={(e) => setImageQuality(e.target.value)}
-                    >
-                      {RESOLUTION_OPTIONS.map((q) => (
-                        <option key={q} value={q}>
-                          {q}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-                {projectType === "game_promo" && (
-                  <div className="flex gap-3">
-                    <Field label={t.promoDefaultAspectSet}>
-                      <div className="flex min-h-10 items-center gap-3 rounded-lg border border-line px-3">
-                        {PROMO_ASPECT_OPTIONS.map((aspect) => (
-                          <label key={aspect} className="inline-flex items-center gap-1.5 text-13">
-                            <input
-                              type="checkbox"
-                              checked={aspectSet.includes(aspect)}
-                              disabled={aspectSet.length === 1 && aspectSet.includes(aspect)}
-                              onChange={(event) => updateAspectSet(aspect, event.target.checked)}
-                            />
-                            {aspect}
-                          </label>
-                        ))}
-                      </div>
-                    </Field>
-                    <Field label={t.promoDefaultLocales}>
-                      <div className="flex min-h-10 items-center gap-3 rounded-lg border border-line px-3">
-                        {PROMO_LOCALE_OPTIONS.map((locale) => (
-                          <label key={locale} className="inline-flex items-center gap-1.5 text-13">
-                            <input
-                              type="checkbox"
-                              checked={localeSet.includes(locale)}
-                              disabled={localeSet.length === 1 && localeSet.includes(locale)}
-                              onChange={(event) => updateLocaleSet(locale, event.target.checked)}
-                            />
-                            {t[`promoLocale_${locale}` as keyof typeof t]}
-                          </label>
-                        ))}
-                      </div>
-                    </Field>
-                  </div>
-                )}
-                <p className="text-12 text-fg-subtle">
-                  {t.outputSize}: {formatDimensions(videoRatio, imageQuality)}
-                </p>
-                {projectType === "game_promo" && (
-                  <Field label={t.promoPurpose}>
-                    <div>
-                      <select
-                        className="input"
-                        value={promoPurpose}
-                        onChange={(e) => setPromoPurpose(e.target.value as typeof promoPurpose)}
-                      >
-                        {PromoPurposeSchema.options.map((purpose) => (
-                          <option key={purpose} value={purpose}>
-                            {t[`promoPurpose_${purpose}` as keyof typeof t]}
-                          </option>
-                        ))}
-                      </select>
-                      {promoPurpose === "official_trailer" && (
-                        <span className="mt-1 block text-12 text-status-warning-fg">
-                          {t.promoPurposeOfficialWarning}
-                        </span>
+              <section
+                className="library-create library-glass"
+                aria-labelledby="library-create-title"
+              >
+                <header className="library-section-title">
+                  <Plus size={18} aria-hidden="true" />
+                  <h2 id="library-create-title">{t.newProject}</h2>
+                </header>
+                <div className="library-create-layout">
+                  <div className="library-scenarios">
+                    <span className="text-12 font-medium text-fg-muted">{t.scenarioLabel}</span>
+                    <div className="library-scenario-list">
+                      {publishedScenarios.map((scenario) => {
+                        const selected = projectType === scenario.id;
+                        const display = summaryDisplay(scenario);
+                        return (
+                          <button
+                            type="button"
+                            key={scenario.id}
+                            aria-pressed={selected}
+                            disabled={!scenario.available}
+                            onClick={() => setProjectType(scenario.id)}
+                            className={`rounded-xl border p-2 text-left text-12 disabled:cursor-not-allowed disabled:opacity-50 ${
+                              selected
+                                ? "border-accent bg-accent-soft text-fg-heading"
+                                : "border-line text-fg hover:border-accent"
+                            }`}
+                          >
+                            <span className="flex items-center justify-between gap-2 font-medium">
+                              {selected && (
+                                <Check
+                                  size={14}
+                                  aria-hidden="true"
+                                  className="library-brand order-last shrink-0"
+                                />
+                              )}
+                              {scenarioDisplayName(display, t as Record<string, string>)}
+                            </span>
+                            <span className="mt-0.5 block text-11 text-fg-subtle">
+                              {scenario.available
+                                ? scenarioDisplayDescription(display, t as Record<string, string>)
+                                : t.comingSoon}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      {scenarios.data && selectable.length === 0 && (
+                        <p className="text-12 text-fg-subtle">{t.noScenarioAvailable}</p>
                       )}
                     </div>
-                  </Field>
-                )}
-                <div className="flex gap-2">
+                    {templateScenarios.length > 0 && (
+                      <div className="space-y-1 pt-2">
+                        <span className="text-12 text-fg-subtle">
+                          {(t as Record<string, string | undefined>).scenarioTemplates ??
+                            t.scenarioTemplates}
+                        </span>
+                        <div className="library-scenario-list">
+                          {templateScenarios.map((scenario) => {
+                            const display = summaryDisplay(scenario);
+                            return (
+                              <button
+                                type="button"
+                                key={scenario.id}
+                                disabled
+                                className="rounded-xl border border-line p-2 text-left text-12 opacity-60"
+                              >
+                                <span className="block font-medium text-fg">
+                                  {scenarioDisplayName(display, t as Record<string, string>)}
+                                </span>
+                                <span className="mt-0.5 block text-11 text-fg-subtle">
+                                  {(t as Record<string, string | undefined>)
+                                    .scenarioTemplateLocked ?? t.scenarioTemplateLocked}{" "}
+                                  ·{" "}
+                                  {templateGraphSizeLabel(
+                                    scenario.objectGraph.objects.length,
+                                    scenario.stageGraph.nodes.length,
+                                    t,
+                                  )}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <div className="library-fields">
+                    <Field label={t.projectName}>
+                      <input
+                        className="input"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                    </Field>
+                    <Field label={briefRequired ? `${t.projectIntro} *` : t.projectIntro}>
+                      <textarea
+                        className="input min-h-24 resize-y"
+                        value={intro}
+                        onChange={(e) => setIntro(e.target.value)}
+                      />
+                    </Field>
+                    {briefRequired && (
+                      <p className="-mt-2 text-12 text-fg-subtle">{t.projectBriefRequired}</p>
+                    )}
+                    <div className="library-field-pair">
+                      <Field label={t.genre}>
+                        <select
+                          className="input"
+                          value={genre}
+                          onChange={(e) => setGenre(e.target.value as typeof genre)}
+                        >
+                          {PROJECT_GENRE_OPTIONS.map((option) => (
+                            <option key={option} value={option}>
+                              {t[`genre_${option}` as keyof typeof t]}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label={t.artStyle}>
+                        <select
+                          className="input"
+                          value={artStyle}
+                          onChange={(e) => setArtStyle(e.target.value as typeof artStyle)}
+                        >
+                          {PROJECT_ART_STYLE_OPTIONS.map((option) => (
+                            <option key={option} value={option}>
+                              {t[`artStyle_${option}` as keyof typeof t]}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                    </div>
+                    <div className="library-spec-fields">
+                      <Field
+                        label={projectType === "game_promo" ? t.promoPlanClipCount : t.episodeCount}
+                      >
+                        <input
+                          className="input"
+                          type="number"
+                          min={1}
+                          value={episodeCount}
+                          onChange={(e) => setEpisodeCount(Number(e.target.value))}
+                        />
+                      </Field>
+                      <Field
+                        label={
+                          projectType === "game_promo"
+                            ? t.promoDefaultClipDuration
+                            : t.episodeDurationSec
+                        }
+                      >
+                        <input
+                          className="input"
+                          type="number"
+                          min={1}
+                          value={episodeDurationSec}
+                          onChange={(e) => setEpisodeDurationSec(Number(e.target.value))}
+                        />
+                      </Field>
+                      <Field label={t.videoRatio}>
+                        <select
+                          className="input"
+                          value={videoRatio}
+                          onChange={(e) => setVideoRatio(e.target.value)}
+                        >
+                          {VIDEO_RATIO_OPTIONS.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label={t.resolution}>
+                        <select
+                          className="input"
+                          value={normalizeResolution(imageQuality)}
+                          onChange={(e) => setImageQuality(e.target.value)}
+                        >
+                          {RESOLUTION_OPTIONS.map((q) => (
+                            <option key={q} value={q}>
+                              {q}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                    </div>
+                    {projectType === "game_promo" && (
+                      <div className="library-field-pair">
+                        <fieldset className="min-w-0">
+                          <legend className="mb-1 text-12 font-medium text-fg-muted">
+                            {t.promoDefaultAspectSet}
+                          </legend>
+                          <div className="flex min-h-10 flex-wrap items-center gap-3 rounded-lg border border-line px-3">
+                            {PROMO_ASPECT_OPTIONS.map((aspect) => (
+                              <label
+                                key={aspect}
+                                className="inline-flex items-center gap-1.5 text-13"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={aspectSet.includes(aspect)}
+                                  disabled={aspectSet.length === 1 && aspectSet.includes(aspect)}
+                                  onChange={(event) =>
+                                    updateAspectSet(aspect, event.target.checked)
+                                  }
+                                />
+                                {aspect}
+                              </label>
+                            ))}
+                          </div>
+                        </fieldset>
+                        <fieldset className="min-w-0">
+                          <legend className="mb-1 text-12 font-medium text-fg-muted">
+                            {t.promoDefaultLocales}
+                          </legend>
+                          <div className="flex min-h-10 flex-wrap items-center gap-3 rounded-lg border border-line px-3">
+                            {PROMO_LOCALE_OPTIONS.map((locale) => (
+                              <label
+                                key={locale}
+                                className="inline-flex items-center gap-1.5 text-13"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={localeSet.includes(locale)}
+                                  disabled={localeSet.length === 1 && localeSet.includes(locale)}
+                                  onChange={(event) =>
+                                    updateLocaleSet(locale, event.target.checked)
+                                  }
+                                />
+                                {t[`promoLocale_${locale}` as keyof typeof t]}
+                              </label>
+                            ))}
+                          </div>
+                        </fieldset>
+                      </div>
+                    )}
+                    <p className="text-12 text-fg-subtle">
+                      {t.outputSize}: {formatDimensions(videoRatio, imageQuality)}
+                    </p>
+                    {projectType === "game_promo" && (
+                      <div>
+                        <Field label={t.promoPurpose}>
+                          <select
+                            className="input"
+                            value={promoPurpose}
+                            onChange={(e) => setPromoPurpose(e.target.value as typeof promoPurpose)}
+                          >
+                            {PromoPurposeSchema.options.map((purpose) => (
+                              <option key={purpose} value={purpose}>
+                                {t[`promoPurpose_${purpose}` as keyof typeof t]}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                        {promoPurpose === "official_trailer" && (
+                          <span className="mt-1 block text-12 text-status-warning-fg">
+                            {t.promoPurposeOfficialWarning}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="library-create-actions">
                   <button
                     type="button"
+                    aria-busy={createProject.isPending}
                     className="btn"
                     disabled={
                       !name ||
@@ -951,56 +1091,19 @@ function ProjectsPage() {
                     }
                     onClick={() => createProject.mutate()}
                   >
-                    {t.create}
+                    {createProject.isPending ? t.loading : t.create}
                   </button>
                   <button type="button" className="btn-ghost" onClick={() => setShowCreate(false)}>
                     {t.cancel}
                   </button>
                 </div>
-              </div>
+              </section>
             )}
 
             {releasedBytes !== null && (
               <div className="rounded-lg border border-status-success-border bg-status-success-soft px-3 py-2 text-13 text-status-success-fg">
                 {t.projectReleasedSpace}: {formatBytes(releasedBytes)}
               </div>
-            )}
-
-            {(projects.data?.trashedProjects.length ?? 0) > 0 && (
-              <section className="space-y-2">
-                <h2 className="text-14 font-medium text-fg">{t.projectTrash}</h2>
-                <div className="space-y-2 rounded-xl border border-line bg-panel/60 p-3">
-                  {projects.data?.trashedProjects.map((project) => (
-                    <div key={project.id} className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="truncate text-14 text-fg-heading">{project.name}</div>
-                        <div className="text-12 text-fg-subtle">
-                          {formatDate(project.deletedAt)}
-                        </div>
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          className="btn-ghost inline-flex items-center gap-1"
-                          disabled={restoreProject.isPending}
-                          onClick={() => restoreProject.mutate(project.id)}
-                        >
-                          <RotateCcw size={14} />
-                          {t.restore}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost inline-flex items-center gap-1"
-                          onClick={() => openDeleteDialog(project, "purge")}
-                        >
-                          <Trash2 size={14} />
-                          {t.deletePermanently}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
             )}
 
             {projects.isError && (
@@ -1021,137 +1124,257 @@ function ProjectsPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {visibleProjects.map((project) => {
-                const importState = project.importState ?? "ready";
-                const isImporting = importState === "importing";
-                const isFailed = importState === "failed";
+            <section aria-labelledby="library-projects-title">
+              <header className="library-list-heading">
+                <Library size={18} aria-hidden="true" />
+                <h2 id="library-projects-title">{t.projects}</h2>
+                {projects.data && <span className="library-count">{visibleProjects.length}</span>}
+              </header>
+              <div className="library-grid">
+                {visibleProjects.map((project) => {
+                  const importState = project.importState ?? "ready";
+                  const isImporting = importState === "importing";
+                  const isFailed = importState === "failed";
 
-                return (
-                  <div
-                    key={project.id}
-                    className={`panel relative p-0 text-left hover:border-accent ${
-                      isFailed ? "border-status-danger-border bg-status-danger-soft/20" : ""
-                    }`}
-                  >
-                    {isImporting ? (
-                      <Link href={`/p/${project.id}/tasks`} className="block p-4 pr-12">
-                        <div className="flex items-center gap-2">
-                          <h2 className="font-medium text-fg-heading">{project.name}</h2>
-                          <StateChip state="running" showSpinner />
-                          <span className="text-11 text-status-running-fg">
-                            {t.projectImporting}
+                  const taskEntry = isImporting || isFailed;
+                  const typeLabel =
+                    projectTypeLabels.get(project.projectType) ??
+                    projectTypeDisplayName(project.projectType, t);
+                  const genreLabel = projectGenreLabel(project.genre, t);
+                  const entryHref = taskEntry
+                    ? `/p/${project.id}/tasks`
+                    : `/p/${project.id}/${entryStageFor(project.projectType)}`;
+                  // 继续入口的无障碍名带项目名：卡片页脚里会出现多个同名动作，读屏要能区分。
+                  const openProjectLabel = interpolateMessage(t.creationScopeOpenProjectAria, {
+                    name: project.name,
+                  });
+                  // 只有真实的 `updatedAt` 才显示「最近活动」；旧行缺时间就不写，不编活动时间。
+                  const lastActiveLabel = formatProjectUpdatedAt(project.updatedAt, locale);
+                  const lastActiveText = lastActiveLabel
+                    ? interpolateMessage(t.creationScopeLastActivity, { date: lastActiveLabel })
+                    : "";
+                  return (
+                    <article
+                      key={project.id}
+                      className="library-card library-glass"
+                      data-state={importState}
+                    >
+                      <Link
+                        href={entryHref}
+                        className="library-card-entry"
+                        aria-label={openProjectLabel}
+                      >
+                        <div className="library-card-kicker">
+                          <Film size={15} aria-hidden="true" />
+                          <span className="library-card-type" title={typeLabel}>
+                            {typeLabel}
                           </span>
+                          <ArrowUpRight
+                            size={16}
+                            aria-hidden="true"
+                            className="library-entry-arrow"
+                          />
                         </div>
-                        <p className="mt-1 text-12 text-fg-subtle">{t.projectImportViewTask}</p>
+                        <h3 className="library-card-name" title={project.name}>
+                          {project.name}
+                        </h3>
+                        {project.intro && (
+                          <p className="library-card-intro" title={project.intro}>
+                            {project.intro}
+                          </p>
+                        )}
+                        {taskEntry ? (
+                          <div className="library-card-status">
+                            {isImporting && <StateChip state="running" showSpinner />}
+                            <span
+                              className={
+                                isFailed ? "text-status-danger-fg" : "text-status-running-fg"
+                              }
+                            >
+                              {isFailed ? t.projectImportFailed : t.projectImporting}
+                            </span>
+                            <span className="library-card-status-hint">
+                              {t.projectImportViewTask}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="library-card-meta">
+                            <span title={genreLabel}>{genreLabel}</span>
+                            <span title={t.episodeCount}>
+                              {projectEpisodeCountLabel(project.episodeCount, t)}
+                            </span>
+                            {project.episodeDurationSec > 0 && (
+                              <span className="library-num" title={t.episodeDurationSec}>
+                                {formatEpisodeDuration(project.episodeDurationSec)}
+                              </span>
+                            )}
+                            <span className="library-num" title={t.videoRatio}>
+                              {project.videoRatio ?? DEFAULT_VIDEO_RATIO}
+                            </span>
+                            {project.imageQuality && (
+                              <span className="library-num" title={t.resolution}>
+                                {project.imageQuality}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </Link>
-                    ) : isFailed ? (
-                      <div className="block p-4 pr-12">
-                        <div className="flex items-center gap-2">
-                          <h2 className="font-medium text-fg-heading">{project.name}</h2>
-                          <span className="rounded-full border border-status-danger-border bg-status-danger-soft px-2 py-0.5 text-11 text-status-danger-fg">
-                            {t.projectImportFailed}
-                          </span>
-                        </div>
-                        <div className="mt-3 flex items-center gap-2">
+                      <div className="library-card-footer">
+                        {!taskEntry && (
                           <Link
-                            href={`/p/${project.id}/tasks`}
-                            className="btn-ghost btn-xs text-12 text-fg-muted hover:text-fg"
+                            href={entryHref}
+                            className="library-resume"
+                            aria-label={openProjectLabel}
                           >
-                            {t.projectImportViewTask}
+                            <span>{t.creationScopeOpenProject}</span>
+                            <ArrowRight size={14} aria-hidden="true" />
                           </Link>
+                        )}
+                        <div className="library-card-footer-meta">
+                          {lastActiveText && (
+                            <time
+                              className="library-card-updated"
+                              dateTime={new Date(project.updatedAt).toISOString()}
+                              title={lastActiveText}
+                            >
+                              {lastActiveText}
+                            </time>
+                          )}
+                          <div className="library-card-tools">
+                            {!isImporting && !isFailed && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="library-icon-action"
+                                  aria-label={t.projectDuplicate}
+                                  title={t.projectDuplicate}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setDuplicateProject(project);
+                                  }}
+                                >
+                                  <Copy size={14} aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="library-icon-action"
+                                  aria-label={t.projectExportArchive}
+                                  title={t.projectExportArchive}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setExportProject(project);
+                                  }}
+                                >
+                                  <Download size={14} aria-hidden="true" />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              className="library-icon-action library-delete-action"
+                              aria-label={t.deleteProject}
+                              title={t.deleteProject}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openDeleteDialog(project);
+                              }}
+                            >
+                              <Trash2 size={15} aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    ) : (
-                      <Link
-                        href={`/p/${project.id}/${entryStageFor(project.projectType)}`}
-                        className="block p-4 pr-24"
-                      >
-                        <h2 className="font-medium text-fg-heading">{project.name}</h2>
-                        <p className="mt-1 text-12 text-fg-subtle">
-                          {projectGenreLabel(project.genre, t)} ·{" "}
-                          {projectEpisodeCountLabel(project.episodeCount, t)} ·{" "}
-                          {project.videoRatio ?? DEFAULT_VIDEO_RATIO}
-                        </p>
-                      </Link>
-                    )}
-
-                    <div className="absolute right-2 top-2 flex items-center gap-1">
-                      {!isImporting && !isFailed && (
-                        <>
-                          <button
-                            type="button"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-fg-subtle hover:bg-hover hover:text-fg-heading"
-                            aria-label={t.projectDuplicate}
-                            title={t.projectDuplicate}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setDuplicateProject(project);
-                            }}
-                          >
-                            <Copy size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-fg-subtle hover:bg-hover hover:text-fg-heading"
-                            aria-label={t.projectExportArchive}
-                            title={t.projectExportArchive}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setExportProject(project);
-                            }}
-                          >
-                            <Download size={14} />
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-fg-subtle hover:bg-hover hover:text-fg-heading"
-                        aria-label={t.deleteProject}
-                        title={t.deleteProject}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          openDeleteDialog(project);
-                        }}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
+                    </article>
+                  );
+                })}
+                {projects.data?.projects.length === 0 && (
+                  <div className="library-full">
+                    <EmptyState
+                      spec={{
+                        variant: "action",
+                        iconKey: "action",
+                        titleKey: "projectsEmptyTitle",
+                        bodyKey: "projectsEmptyBody",
+                      }}
+                      action={
+                        <button
+                          type="button"
+                          className={showCreate ? "btn btn-secondary" : "btn"}
+                          onClick={() => setShowCreate(true)}
+                        >
+                          {t.newProject}
+                        </button>
+                      }
+                    />
                   </div>
-                );
-              })}
-              {projects.data?.projects.length === 0 && (
-                <div className="sm:col-span-2">
-                  <EmptyState
-                    spec={{
-                      variant: "action",
-                      iconKey: "action",
-                      titleKey: "projectsEmptyTitle",
-                      bodyKey: "projectsEmptyBody",
-                    }}
-                    action={
-                      <button
-                        type="button"
-                        className={showCreate ? "btn btn-secondary" : "btn"}
-                        onClick={() => setShowCreate(true)}
-                      >
-                        {t.newProject}
-                      </button>
-                    }
-                  />
+                )}
+                {/* D-012：过滤后为空不等于账号里没有项目——用户仍有项目，只是没有一条匹配搜索词。
+                    空态的第一动作是清空筛选，而不是再建一个项目。 */}
+                {(projects.data?.projects.length ?? 0) > 0 && visibleProjects.length === 0 && (
+                  <div
+                    className="library-search-empty library-full"
+                    data-testid="projects-search-empty"
+                  >
+                    <Search size={22} aria-hidden="true" />
+                    <p className="library-search-empty-text">{t.projectsSearchEmpty}</p>
+                    <button type="button" className="btn-ghost" onClick={clearSearch}>
+                      <X size={14} aria-hidden="true" />
+                      {t.clear}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </section>
+            {(projects.data?.trashedProjects.length ?? 0) > 0 && (
+              <section
+                className="library-trash library-glass"
+                aria-labelledby="library-trash-title"
+              >
+                <header className="library-section-title">
+                  <Trash2 size={16} aria-hidden="true" />
+                  <h2 id="library-trash-title">{t.projectTrash}</h2>
+                  <span className="library-count">{projects.data?.trashedProjects.length}</span>
+                </header>
+                <div className="library-trash-list">
+                  {projects.data?.trashedProjects.map((project) => (
+                    <div key={project.id} className="library-trash-row">
+                      <div className="library-trash-copy">
+                        <span className="library-trash-name" title={project.name}>
+                          {project.name}
+                        </span>
+                        {project.deletedAt > 0 && (
+                          <time
+                            className="library-trash-date"
+                            dateTime={new Date(project.deletedAt).toISOString()}
+                          >
+                            {formatProjectUpdatedAt(project.deletedAt, locale)}
+                          </time>
+                        )}
+                      </div>
+                      <div className="library-trash-actions">
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          disabled={restoreProject.isPending}
+                          onClick={() => restoreProject.mutate(project.id)}
+                        >
+                          <RotateCcw size={14} aria-hidden="true" />
+                          {t.restore}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() => openDeleteDialog(project, "purge")}
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                          {t.deletePermanently}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              )}
-              {/* D-012：过滤后为空不等于账号里没有项目——用户仍有项目，只是没有一条匹配搜索词。 */}
-              {(projects.data?.projects.length ?? 0) > 0 && visibleProjects.length === 0 && (
-                <p
-                  className="empty-state-text sm:col-span-2 py-12 text-center"
-                  data-testid="projects-search-empty"
-                >
-                  {t.projectsSearchEmpty}
-                </p>
-              )}
-            </div>
+              </section>
+            )}
           </div>
         </div>
       </main>
@@ -1166,7 +1389,7 @@ function ProjectsPage() {
           }}
           className="fixed inset-0 z-50 !m-0 flex h-full max-h-none w-full max-w-none items-center justify-center border-0 bg-[var(--mal-overlay-modal)] p-4 backdrop:bg-transparent"
         >
-          <div className="w-full max-w-lg rounded-xl border border-line bg-panel p-4 shadow-modal">
+          <div className="library-dialog-body w-full max-w-lg rounded-xl border border-line bg-panel p-4 shadow-modal">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 id={deleteModalTitleId} className="text-18 font-medium text-fg-heading">
@@ -1304,10 +1527,15 @@ function ProjectsPage() {
 
       {duplicateProject && (
         <dialog
+          ref={cloneDialogRef}
+          aria-label={t.projectDuplicate}
+          onCancel={(event) => {
+            if (cloneProject.isPending) event.preventDefault();
+          }}
           aria-modal="true"
           className="fixed inset-0 z-50 !m-0 flex h-full max-h-none w-full max-w-none items-center justify-center border-0 bg-[var(--mal-overlay-modal)] p-4 backdrop:bg-transparent"
         >
-          <div className="w-full max-w-sm space-y-3 rounded-xl border border-line bg-panel p-4 shadow-modal">
+          <div className="library-dialog-body w-full max-w-sm space-y-3 rounded-xl border border-line bg-panel p-4 shadow-modal">
             <h2 className="text-16 font-medium text-fg-heading">{t.projectDuplicate}</h2>
             <p className="text-13 text-fg-muted">
               {interpolateMessage(t.projectDuplicateConfirm ?? "Duplicate project {name}?", {
@@ -1316,6 +1544,7 @@ function ProjectsPage() {
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button
+                ref={cloneCancelRef}
                 type="button"
                 className="btn-ghost text-13"
                 disabled={cloneProject.isPending}
@@ -1357,7 +1586,7 @@ function Field({ label, children }: { label: string; children: ReactElement<{ id
   const generatedId = useId();
   const controlId = children.props.id ?? generatedId;
   return (
-    <label className="block flex-1 space-y-1" htmlFor={controlId}>
+    <label className="block min-w-0 flex-1 space-y-1" htmlFor={controlId}>
       <span className="text-12 font-medium text-fg-muted">{label}</span>
       {cloneElement(children, { id: controlId })}
     </label>
@@ -1382,9 +1611,79 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
 
-/** 时间戳（ms，epoch）→ 当前区域设置的时间文本；回收站列表用它显示删除时间。 */
-function formatDate(value: number): string {
-  return new Date(value).toLocaleString();
+/** 语言 → `Intl` 区域标识；未知语言（旧数据）原样交给 `Intl.DateTimeFormat` 兜底。 */
+const DATE_LOCALES: Record<string, string> = { en: "en-US", zh: "zh-CN", ja: "ja-JP" };
+const DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * 时间戳（ms，epoch）→ 当前界面语言的日期时间文本，用于「最近活动」与回收站删除时间。
+ *
+ * 0/NaN 返回空串：旧行没有时间时宁可什么都不显示，也不写一个编出来的日期。
+ */
+function formatProjectUpdatedAt(value: number, locale: string): string {
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const tag = DATE_LOCALES[locale] ?? locale;
+  let formatter = DATE_FORMATTERS.get(tag);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(tag, { dateStyle: "medium", timeStyle: "short" });
+    DATE_FORMATTERS.set(tag, formatter);
+  }
+  return formatter.format(new Date(value));
+}
+
+/**
+ * 单集时长（秒）→ `m:ss` / `h:mm:ss`（DESIGN §3.4 的时长格式）。
+ *
+ * 只做展示；0 或非法值按 `0:00`，不参与任何时间计算。
+ */
+function formatEpisodeDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0:00";
+  const total = Math.round(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+  const paddedRest = String(rest).padStart(2, "0");
+  if (hours > 0) return `${hours}:${String(minutes).padStart(2, "0")}:${paddedRest}`;
+  return `${minutes}:${paddedRest}`;
+}
+
+/**
+ * 列表筛选：项目名、简介、题材与场景类型任一包含关键词即命中（大小写不敏感，去首尾空白）。
+ *
+ * 只用项目摘要里已有的字段，不额外请求也不读任务/进度；空关键词命中全部。
+ */
+function matchesProjectQuery(
+  project: ProjectSummaryDto,
+  query: string,
+  t: Record<string, string | undefined>,
+  typeLabel?: string,
+): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const haystack = [
+    project.name,
+    project.intro,
+    project.genre,
+    projectGenreLabel(project.genre, t),
+    typeLabel ?? projectTypeDisplayName(project.projectType, t),
+  ]
+    .join("\n")
+    .toLowerCase();
+  return haystack.includes(needle);
+}
+
+/**
+ * 列表排序：最近更新优先；`updatedAt` 相同或缺失时按名字稳定排序。
+ *
+ * 返回新数组，不改共享查询缓存里的原列表。排序只反映真实时间戳，不推测进度。
+ */
+function sortProjectsByRecency(projects: ProjectSummaryDto[]): ProjectSummaryDto[] {
+  return [...projects].sort((a, b) => {
+    const aTime = Number.isFinite(a.updatedAt) ? a.updatedAt : 0;
+    const bTime = Number.isFinite(b.updatedAt) ? b.updatedAt : 0;
+    if (aTime !== bTime) return bTime - aTime;
+    return a.name.localeCompare(b.name);
+  });
 }
 
 /** 媒体类型 → 词典 key 的映射；key 写错时退回显示 key 本身（见 `mediaKindLabel`）。 */
@@ -1437,8 +1736,8 @@ function templateGraphSizeLabel(
 /**
  * 页面组件的导出形态。
  *
- * `Object.assign` 把 `getProjectCreateDefaults` 与两个纯展示判定挂在页面上，同目录的 `page.test.ts`
- * 据此直接断言默认值、题材名与空态入口规则，不必渲染组件。
+ * `Object.assign` 把纯函数挂在页面上，同目录测试据此直接断言默认值、题材名、空闲入口规则、
+ * 时长/日期格式与筛选排序，不必渲染组件；页面内部的筛选与排序也用同一组函数。
  */
 export default Object.assign(ProjectsPage, {
   getProjectCreateDefaults,
@@ -1446,4 +1745,8 @@ export default Object.assign(ProjectsPage, {
   showHeaderNewProject,
   projectEpisodeCountLabel,
   templateGraphSizeLabel,
+  matchesProjectQuery,
+  sortProjectsByRecency,
+  formatEpisodeDuration,
+  formatProjectUpdatedAt,
 });

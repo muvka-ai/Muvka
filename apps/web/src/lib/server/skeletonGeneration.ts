@@ -80,6 +80,8 @@ export interface BackgroundDocumentSkillInput {
   taskId: string;
   skill: string;
   task: string;
+  /** 仅供宿主判定工作流，排除追加的技能说明和剧本原文。 */
+  hostWorkflowText?: string;
   signal: AbortSignal;
   episodeId?: string;
   workflowTarget?: { kind: string; id?: string };
